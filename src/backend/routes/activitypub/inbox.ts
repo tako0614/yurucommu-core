@@ -21,7 +21,10 @@ import { sha256Hex } from "../../lib/delivery/transformers.ts";
 import { getInstanceActor, loadFederatedCommunity } from "./query-helpers.ts";
 import { communityApId } from "../../lib/ap-ids.ts";
 import { isTrustedRemoteActivityId } from "../../lib/remote-activity-id.ts";
-import { isSameActivityPubActor } from "../../lib/activitypub-actor-identity.ts";
+import {
+  isActorMismatch,
+  signingActorFromKeyId,
+} from "../../lib/activitypub-actor-identity.ts";
 import type { Activity } from "./inbox-types.ts";
 import {
   getActivityObject,
@@ -74,6 +77,8 @@ import {
 } from "./handlers/user-inbox-handlers.ts";
 import { internalInboundActivityId } from "./inbound-activity-identity.ts";
 
+export { isActorMismatch, signingActorFromKeyId };
+
 const log = logger.child({ component: "activitypub.inbox" });
 
 type HonoContext = Context<{ Bindings: Env; Variables: Variables }>;
@@ -125,48 +130,6 @@ async function readRequestBodyWithLimit(
 // ---------------------------------------------------------------------------
 // Shared inbox helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Extract the actor URL from a keyId (strips the fragment, e.g. "#main-key").
- */
-export function signingActorFromKeyId(
-  keyId: string | undefined,
-): string | undefined {
-  if (!keyId) return undefined;
-  return keyId.includes("#") ? keyId.split("#")[0] : keyId;
-}
-
-/**
- * Returns true when the HTTP-signature signing key does NOT belong to exactly
- * the activity actor (after URL normalization).
- *
- * SECURITY (#1 — same-host key-delegation impersonation): the signature is
- * verified against the key published by the keyId's OWNER, and every per-type
- * handler then authorizes purely on the activity `actor` string. So this binding
- * is the ONLY thing tying the verified key to the claimed actor — it must be an
- * EXACT identity match. An earlier version accepted any signer sharing the same
- * URL host as the actor ("domain-level key delegation"). On a multi-user remote
- * host that let an attacker who controls one key (`alice#main-key`) sign an
- * activity claiming `actor=victim` on the same host and have it accepted AS the
- * victim — cross-actor impersonation (forged Delete, DM-as-victim, Move-based
- * follower theft, etc.). Mastodon/Lemmy bind keyId-owner === activity.actor
- * exactly, so this matches the fediverse norm.
- *
- * The only legitimate cross-actor case is a remote instance/server actor (type
- * Application/Service) signing a FORWARDED activity on behalf of one of its
- * users (ActivityPub §7.1.2 inbox forwarding). That is safe ONLY when the
- * forwarded object's integrity is independently re-verified (an LD-signature on
- * the object, or re-fetching it from its origin). This codebase performs no such
- * re-verification anywhere, so we reject cross-actor delegation outright rather
- * than trust an unverified relayed envelope.
- */
-export function isActorMismatch(
-  signingActorUrl: string | undefined,
-  actor: string,
-): boolean {
-  if (!signingActorUrl) return true;
-  return !isSameActivityPubActor(signingActorUrl, actor);
-}
 
 type ParsedActivity = {
   activity: Activity;
