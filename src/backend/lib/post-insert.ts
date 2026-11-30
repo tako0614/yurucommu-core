@@ -8,7 +8,7 @@ import {
   type Database,
 } from "../../db/index.ts";
 import { activityApId, generateId, isLocal } from "../federation-helpers.ts";
-import type { PostAttachment, PostTag } from "../routes/posts/queries.ts";
+import type { PostAttachment, PostTag } from "./post-content-types.ts";
 import { admissionGuard } from "./account-deletion-admission.ts";
 
 /**

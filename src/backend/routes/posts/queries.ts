@@ -33,19 +33,20 @@ import {
 import { isRecord, parseJsonObject } from "../../lib/parse-helpers.ts";
 import { logger } from "../../lib/logger.ts";
 import { prepareDeliveryFanoutJob } from "../../lib/delivery/fanout-outbox.ts";
+import type { PostAttachment, PostTag } from "../../lib/post-content-types.ts";
+
+export type {
+  HashtagTag,
+  MentionTag,
+  PostAttachment,
+  PostTag,
+} from "../../lib/post-content-types.ts";
 
 const log = logger.child({ component: "posts.queries" });
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-export type PostAttachment = {
-  type?: string;
-  mediaType?: string;
-  url?: string;
-  [key: string]: unknown;
-};
 
 export type CreatePostBody = {
   content: string;
@@ -66,23 +67,6 @@ export type MentionFailure = {
   stage: "resolve" | "persist_activity" | "persist_inbox";
   reason: string;
 };
-
-/** An ActivityStreams `Mention` tag entry for an outbound Note/Create. */
-export type MentionTag = {
-  type: "Mention";
-  href: string;
-  name: string;
-};
-
-/** An ActivityStreams `Hashtag` tag entry for an outbound Note/Create. */
-export type HashtagTag = {
-  type: "Hashtag";
-  href: string;
-  name: string;
-};
-
-/** Any tag persisted to objects.tagsJson / emitted on a Note's `tag`. */
-export type PostTag = MentionTag | HashtagTag;
 
 /**
  * Result of resolving the @mentions in a post: per-mention failures, the
