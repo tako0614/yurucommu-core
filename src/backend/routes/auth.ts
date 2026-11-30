@@ -48,7 +48,7 @@ import {
 } from "./auth-helpers.ts";
 import { logger } from "../lib/logger.ts";
 import { rawSessionCredential } from "../lib/session-actor.ts";
-import { deleteSessionWebPushers } from "../lib/notification-push.ts";
+import { deleteSessionWebPushers } from "../lib/notification-pushers.ts";
 
 const log = logger.child({ component: "auth" });
 
