@@ -19,8 +19,8 @@ import {
   parseOffset,
 } from "../../federation-helpers.ts";
 import { prepareResponseIfRemote } from "../follow-helpers.ts";
+import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {
-  batchLoadActorInfo,
   communityWhere,
   demoteOwnerIfAnotherExists,
   fetchCommunityId,

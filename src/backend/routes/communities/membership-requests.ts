@@ -14,8 +14,8 @@ import {
   operatorActorNotBlockedSql,
 } from "../../lib/blocklist.ts";
 import { prepareResponseIfRemote } from "../follow-helpers.ts";
+import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {
-  batchLoadActorInfo,
   fetchCommunityId,
   prepareAddMemberStatements,
   prepareUnbanMemberStatement,

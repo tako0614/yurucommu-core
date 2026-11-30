@@ -26,7 +26,7 @@ import {
   objectRecipients,
   objects,
 } from "../../db/index.ts";
-import { batchLoadActorInfo } from "./communities/membership-shared.ts";
+import { batchLoadActorInfo } from "../lib/actor-display-info.ts";
 import { requireActor } from "./actors-helpers.ts";
 import { communityReadableApIds } from "../lib/community-visibility.ts";
 import {

@@ -4,7 +4,7 @@ import type { Env, Variables } from "../types.ts";
 import { formatUsername } from "../federation-helpers.ts";
 import { operatorActorNotBlockedSql } from "../lib/blocklist.ts";
 import { logger } from "../lib/logger.ts";
-import { batchLoadActorInfo } from "./communities/membership-shared.ts";
+import { batchLoadActorInfo } from "../lib/actor-display-info.ts";
 
 const recommendations = new Hono<{ Bindings: Env; Variables: Variables }>();
 const log = logger.child({ component: "recommendations" });
