@@ -1,8 +1,5 @@
 import { Hono, type Context, type Next } from "hono";
-import {
-  mountReadinessRoutes,
-  type YurucommuBackendDiscoveryOptionsV1,
-} from "./routes/readiness.ts";
+import { mountReadinessRoutes } from "./routes/readiness.ts";
 import type { Env, Variables } from "./types.ts";
 import { extractActorFromSession } from "./lib/session-actor.ts";
 import { admitSessionRequest } from "./lib/account-deletion-admission.ts";
@@ -49,6 +46,12 @@ const log = logger.child({ component: "backend.index" });
 let lastOutboxRecoverySweep = 0;
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { runOutboxSweep } from "./runtime/outbox-sweep.ts";
+import {
+  type BackendPluginContextV1,
+  type CreateYurucommuBackendAppOptionsV1,
+  YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
+  type YurucommuApp,
+} from "../plugin/contract.ts";
 
 type OutboxSweepState = {
   rerun: boolean;
@@ -87,36 +90,12 @@ function requestOutboxSweep(env: Env): Promise<void> {
   return state.promise;
 }
 
-type YurucommuApp = Hono<{ Bindings: Env; Variables: Variables }>;
-
-export const YURUCOMMU_BACKEND_PLUGIN_API_VERSION = 1 as const;
-
-export interface BackendPluginContextV1 {
-  app: YurucommuApp;
-}
-
-export interface YurucommuBackendPluginV1 {
-  apiVersion: typeof YURUCOMMU_BACKEND_PLUGIN_API_VERSION;
-  name: string;
-  setup?: (ctx: BackendPluginContextV1) => void;
-  beforeRoutes?: (ctx: BackendPluginContextV1) => void;
-  afterRoutes?: (ctx: BackendPluginContextV1) => void;
-}
-
-export interface CreateYurucommuBackendAppOptionsV1 {
-  /** Atomically fence new live instance-owner claims. Default: false. */
-  singleOwner?: boolean;
-  plugins?: YurucommuBackendPluginV1[];
-  discovery?: YurucommuBackendDiscoveryOptionsV1;
-  /**
-   * Browser capture capabilities required by this product shell. Both default
-   * to denied; a product must opt in to each capability it actually uses.
-   */
-  browserMedia?: {
-    camera?: boolean;
-    microphone?: boolean;
-  };
-}
+export {
+  type BackendPluginContextV1,
+  type CreateYurucommuBackendAppOptionsV1,
+  YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
+  type YurucommuBackendPluginV1,
+} from "../plugin/contract.ts";
 
 export type {
   YurucommuBackendDiscoveryClientV1,
