@@ -41,7 +41,6 @@ import {
   purgeMediaBlobDeletionJobs,
 } from "../../lib/object-delete-cascade.ts";
 import {
-  checkCommunityPostPermission,
   deriveContentTags,
   preparePostInsertStatements,
   validateContentEdit,
@@ -50,6 +49,7 @@ import {
   validateSummaryEdit,
 } from "./post-helpers.ts";
 import { loadActorInfoMap, requireActor } from "../actors-helpers.ts";
+import { checkCommunityPostPermission } from "../../lib/community-post-permission.ts";
 import { communityReadableApIds } from "../../lib/community-visibility.ts";
 import { encodeFeedCursor, feedCursorWhere } from "../../lib/feed-cursor.ts";
 import {

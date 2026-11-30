@@ -28,7 +28,7 @@ import {
 import { storyToActivityPub } from "../../lib/activitypub-helpers.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { maybeReapDrainedTombstones } from "../../lib/actor-tombstones.ts";
-import { checkCommunityPostPermission } from "../posts/post-helpers.ts";
+import { checkCommunityPostPermission } from "../../lib/community-post-permission.ts";
 import { rateLimit, RateLimitConfigs } from "../../middleware/rate-limit.ts";
 import {
   buildAuthor,
