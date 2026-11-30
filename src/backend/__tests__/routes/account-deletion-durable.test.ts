@@ -21,7 +21,7 @@ import { createActor } from "../../routes/auth-helpers.ts";
 import {
   deleteLocalAccount,
   resumeAbandonedAccountDeletions,
-} from "../../routes/account-deletion-lifecycle.ts";
+} from "../../lib/account-deletion-lifecycle.ts";
 import type { Env } from "../../types.ts";
 import type { ObjectStore } from "../../runtime/types.ts";
 import { createTestDb, readMigration } from "../helpers/d1-semantics.ts";

@@ -16,8 +16,8 @@ import { generateId } from "../federation-helpers.ts";
 import {
   AccountDeletionConflictError,
   isAccountDeletionWriteConflict,
-} from "../lib/errors.ts";
-import { reconcileActorUploadAttempts } from "../lib/media-upload-lifecycle.ts";
+} from "./errors.ts";
+import { reconcileActorUploadAttempts } from "./media-upload-lifecycle.ts";
 import { purgeActorMediaUploads, teardownActor } from "./account-teardown.ts";
 
 // A lease is an execution fence, never the lifetime of a deletion reservation.

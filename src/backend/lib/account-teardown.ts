@@ -62,11 +62,11 @@ import type { Database } from "../../db/index.ts";
 import type { Env } from "../types.ts";
 import type { ObjectStore } from "../runtime/types.ts";
 import { activityApId, generateId } from "../federation-helpers.ts";
-import { claimedMediaDeletionKeys } from "../lib/media-deletion-claims.ts";
-import { chunkForInClause } from "../lib/chunk.ts";
-import { snapshotAndEnqueueFollowerDeliveries } from "../lib/delivery/queue-batching.ts";
-import { logger } from "../lib/logger.ts";
-import { deleteActivitiesCascade } from "../lib/activity-delete-cascade.ts";
+import { claimedMediaDeletionKeys } from "./media-deletion-claims.ts";
+import { chunkForInClause } from "./chunk.ts";
+import { snapshotAndEnqueueFollowerDeliveries } from "./delivery/queue-batching.ts";
+import { logger } from "./logger.ts";
+import { deleteActivitiesCascade } from "./activity-delete-cascade.ts";
 
 const log = logger.child({ component: "actors" });
 

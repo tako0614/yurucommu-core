@@ -50,7 +50,7 @@ export const mobilePushRegistrations = sqliteTable(
  *
  * NO foreign key on actor_ap_id: D1 ENFORCES declared FKs (0010/0011 dropped
  * the actors FKs for that reason) and cleanup is app-level
- * (routes/account-teardown.ts), matching the rest of the schema.
+ * (src/backend/lib/account-teardown.ts), matching the rest of the schema.
  */
 export const notificationPushers = sqliteTable(
   "notification_pushers",
