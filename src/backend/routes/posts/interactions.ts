@@ -43,7 +43,7 @@ import { logger } from "../../lib/logger.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 import { activityDeleteCascadeStatements } from "../../lib/activity-delete-cascade.ts";
-import { setPostLike } from "./like-mutation.ts";
+import { setPostLike } from "../../lib/post-like-mutation.ts";
 import { prepareDeliveryFanoutJob } from "../../lib/delivery/fanout-outbox.ts";
 
 const log = logger.child({ component: "posts.interactions" });

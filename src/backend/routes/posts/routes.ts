@@ -42,13 +42,13 @@ import {
 } from "../../lib/object-delete-cascade.ts";
 import {
   deriveContentTags,
-  preparePostInsertStatements,
   validateContentEdit,
   validateCreatePostBody,
   validateEditBody,
   validateSummaryEdit,
 } from "./post-helpers.ts";
 import { loadActorInfoMap, requireActor } from "../actors-helpers.ts";
+import { preparePostInsertStatements } from "../../lib/post-insert.ts";
 import { checkCommunityPostPermission } from "../../lib/community-post-permission.ts";
 import { communityReadableApIds } from "../../lib/community-visibility.ts";
 import { encodeFeedCursor, feedCursorWhere } from "../../lib/feed-cursor.ts";
