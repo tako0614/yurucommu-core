@@ -78,6 +78,7 @@ requireFiles(
     "packages/api/src/types/notification-push-url.ts",
     "src/backend/lib/notification-push.ts",
     "src/backend/lib/notification-pusher-contract.ts",
+    "src/backend/lib/notification-pushers.ts",
     "src/backend/routes/notification-pushers.ts",
   ].filter(Boolean),
   errors,

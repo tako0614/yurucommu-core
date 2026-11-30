@@ -14,7 +14,7 @@ import {
   isWebPushEndpointAllowed,
   NotificationPusherConflictError,
   registerNotificationPusher,
-} from "../lib/notification-push.ts";
+} from "../lib/notification-pushers.ts";
 import { getInstanceVapidKeyPair } from "../lib/web-push/vapid.ts";
 import { rawSessionCredential } from "../lib/session-actor.ts";
 import { hashSessionIdForEnv } from "../lib/crypto.ts";

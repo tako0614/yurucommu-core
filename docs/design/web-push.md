@@ -6,6 +6,9 @@ yurucommu-coreのinstanceが、ブラウザ・ホーム画面のweb app・ブラ
 
 ## 登録
 
+`src/backend/lib/notification-pushers.ts` が登録・削除、登録数の上限、保存したセッションとの結び付きを扱います。
+登録ルートとlogoutはこのモジュールを直接使い、配信は送信時にも同じURL許可判定とセッションの検査を使います。
+
 既存の `POST /api/notifications/pushers` に `kind: "webpush"` を足しています。項目の並びはMatrixのMSC4174と同じです。
 
 ```json
