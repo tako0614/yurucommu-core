@@ -11,7 +11,7 @@ import {
 
 const repository = {
   type: "git",
-  url: "https://github.com/tako0614/yurucommu-core",
+  url: "https://github.com/takos-inc/yurucommu-core",
 };
 
 describe("npm package provenance metadata", () => {

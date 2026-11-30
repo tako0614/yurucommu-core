@@ -3,7 +3,7 @@
   "version": "4.3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tako0614/yurucommu-core"
+    "url": "https://github.com/takos-inc/yurucommu-core"
   },
   "description": "Shared ActivityPub, API, DB, and runtime engine library for the yurucommu product family.",
   "license": "AGPL-3.0-only",
