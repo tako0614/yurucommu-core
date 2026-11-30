@@ -22,7 +22,7 @@ import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
 import { communities, communityMembers } from "../../db/index.ts";
 import { objects } from "../../db/index.ts";
-import { safeJsonParse } from "../federation-helpers.ts";
+import { safeJsonParse } from "./ap-ids.ts";
 import { chunkForInClause } from "./chunk.ts";
 
 /**

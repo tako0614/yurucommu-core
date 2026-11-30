@@ -14,7 +14,7 @@ import {
   communityReadAdmissionSql,
   type CommunityReadAdmission,
 } from "./community-visibility.ts";
-import { safeJsonParse } from "../federation-helpers.ts";
+import { safeJsonParse } from "./ap-ids.ts";
 import {
   personalActorIsBlockedBy,
   personalActorIsSuppressedBy,

@@ -12,7 +12,7 @@ import {
   objects,
   runBatch,
 } from "../../db/index.ts";
-import { generateId } from "../federation-helpers.ts";
+import { generateId } from "../lib/ap-ids.ts";
 import { canViewerReadObject } from "../lib/community-visibility.ts";
 import { ifNoneMatchIsFresh } from "../lib/conditional-request.ts";
 import { canViewerReadObjectFull } from "../lib/post-visibility.ts";

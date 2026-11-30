@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { sql } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
-import { formatUsername } from "../federation-helpers.ts";
+import { formatUsername } from "../lib/ap-ids.ts";
 import { operatorActorNotBlockedSql } from "../lib/blocklist.ts";
 import { logger } from "../lib/logger.ts";
 import { batchLoadActorInfo } from "../lib/actor-display-info.ts";
