@@ -18,7 +18,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import { actors, activities, deliveryQueue } from "../../../db/index.ts";
 import type { Env } from "../../types.ts";
-import { cancelTombstoneDelete } from "../../routes/actors.ts";
+import { cancelTombstoneDelete } from "../../lib/actor-tombstones.ts";
 import { createActor } from "../../routes/auth-helpers.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 

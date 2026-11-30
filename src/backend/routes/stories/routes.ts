@@ -27,7 +27,7 @@ import {
 } from "../../federation-helpers.ts";
 import { storyToActivityPub } from "../../lib/activitypub-helpers.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
-import { maybeReapDrainedTombstones } from "../actors.ts";
+import { maybeReapDrainedTombstones } from "../../lib/actor-tombstones.ts";
 import { checkCommunityPostPermission } from "../posts/post-helpers.ts";
 import { rateLimit, RateLimitConfigs } from "../../middleware/rate-limit.ts";
 import {
@@ -324,7 +324,7 @@ stories.get("/", async (c) => {
   // Opportunistic, best-effort expiry cleanup (see maybeCleanupExpiredStories).
   maybeCleanupExpiredStories(db, c.env.MEDIA);
   // Opportunistically reap drained account tombstones on this hot read path
-  // (the Worker has no scheduled handler; see maybeReapDrainedTombstones).
+  // to cover runtimes without scheduled retention.
   maybeReapDrainedTombstones(db);
 
   // Personal scope shows self + accepted-follows. Express the follow set as a
