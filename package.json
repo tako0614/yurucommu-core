@@ -93,7 +93,6 @@
   "dependencies": {
     "@libsql/client": "^0.17.0",
     "@takosjp/takosumi-contract": "^1.0.0",
-    "better-sqlite3": "^12.4.1",
     "drizzle-orm": "^0.45.1",
     "fdir": "^6.5.0",
     "hono": "^4.12.9",
@@ -102,7 +101,6 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260420.1",
-    "@types/better-sqlite3": "^7.6.11",
     "@types/bun": "latest",
     "@types/node": "^22.0.0",
     "drizzle-kit": "^0.31.9",
