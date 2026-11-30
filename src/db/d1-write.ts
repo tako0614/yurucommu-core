@@ -29,7 +29,7 @@
 import { getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import type { Database } from "./index.ts";
+import type { Database } from "./database.ts";
 
 /**
  * Bound-parameter budget for a single statement. D1's hard ceiling is 100; the
