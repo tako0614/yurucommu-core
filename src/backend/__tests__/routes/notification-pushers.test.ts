@@ -33,7 +33,7 @@ import {
   processNotificationPushJob,
   recoverDeadLetteredNotificationPushJob,
 } from "../../lib/notification-push.ts";
-import { handleDeliveryDlqBatch } from "../../lib/delivery/queue.ts";
+import { handleDeliveryDlqBatch } from "../../lib/delivery/queue-consumer.ts";
 import {
   deriveVapidKeyPair,
   parseVapidDerivationSecret,

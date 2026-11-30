@@ -16,7 +16,7 @@ import {
 import type { Env } from "../../types.ts";
 import type { DeliveryQueueMessageV1 } from "../../lib/delivery/types.ts";
 import { persistAndFanoutToCommunity } from "../../routes/posts/queries.ts";
-import { handleDeliveryQueueBatch } from "../../lib/delivery/queue.ts";
+import { handleDeliveryQueueBatch } from "../../lib/delivery/queue-consumer.ts";
 
 const APP_URL = "https://yuru.test";
 

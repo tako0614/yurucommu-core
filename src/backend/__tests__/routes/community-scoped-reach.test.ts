@@ -31,7 +31,7 @@ import type { Actor, Env, Variables } from "../../types.ts";
 import postsRoutes from "../../routes/posts/routes.ts";
 import interactionRoutes from "../../routes/posts/interactions.ts";
 import timelineRoutes from "../../routes/timeline.ts";
-import { handleDeliveryQueueBatch } from "../../lib/delivery/queue.ts";
+import { handleDeliveryQueueBatch } from "../../lib/delivery/queue-consumer.ts";
 import type {
   DeliveryDlqMessageV1,
   DeliveryQueueMessageV1,

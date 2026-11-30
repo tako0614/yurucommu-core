@@ -22,9 +22,11 @@ import type {
 import {
   enqueueFanoutToCommunity,
   enqueueFanoutToFollowers,
+} from "../../lib/delivery/queue.ts";
+import {
   handleDeliveryDlqBatch,
   MAX_AUTO_DLQ_REDRIVES,
-} from "../../lib/delivery/queue.ts";
+} from "../../lib/delivery/queue-consumer.ts";
 import {
   processFanoutCommunity,
   processFanoutFollowers,

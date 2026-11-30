@@ -15,8 +15,8 @@ import {
   upsertDeliveryJob,
   purgeTerminalDeliveryEndpointJobs,
   enqueuePendingDeliveryEndpointJobs,
-  handleDeliveryQueueBatch,
 } from "../../lib/delivery/queue.ts";
+import { handleDeliveryQueueBatch } from "../../lib/delivery/queue-consumer.ts";
 import {
   beginEndpointRecovery,
   buildEndpointRecoveryMessage,

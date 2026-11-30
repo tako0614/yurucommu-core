@@ -7,10 +7,8 @@ import { eq } from "drizzle-orm";
 import * as schema from "../../../db/schema.ts";
 import type { Database } from "../../../db/index.ts";
 import { deliveryQueue } from "../../../db/index.ts";
-import {
-  handleDeliveryDlqBatch,
-  MAX_RECONCILE_ATTEMPTS,
-} from "../../lib/delivery/queue.ts";
+import { MAX_RECONCILE_ATTEMPTS } from "../../lib/delivery/queue.ts";
+import { handleDeliveryDlqBatch } from "../../lib/delivery/queue-consumer.ts";
 import { processReconcileJob } from "../../lib/delivery/queue-batching.ts";
 import type {
   DeliveryDeliverEndpointMessageV1,

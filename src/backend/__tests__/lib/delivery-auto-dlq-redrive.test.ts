@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import {
   handleDeliveryDlqBatch,
   MAX_AUTO_DLQ_REDRIVES,
-} from "../../lib/delivery/queue.ts";
+} from "../../lib/delivery/queue-consumer.ts";
 import {
   isDeliveryQueueMessageV1,
   type DeliveryQueueMessageV1,
