@@ -1,0 +1,35 @@
+import { base64UrlEncode } from "./oauth-utils.ts";
+
+/**
+ * Derive the deterministic conversation ID for a DM between two actors.
+ *
+ * The two participant AP-IDs are sorted (so the order in which the pair is
+ * supplied does not matter) and joined with a newline — a byte that cannot
+ * appear inside an AP-ID URL, so it is an unambiguous separator. The joined
+ * pair is then base64url-encoded WITHOUT truncation, which makes the mapping
+ * from actor-pair to conversation ID injective: distinct pairs always produce
+ * distinct IDs, eliminating the collisions that the previous 16-char,
+ * alnum-stripped base64 truncation produced (two same-host actor URLs share a
+ * long common base64 prefix, so the old scheme collapsed every same-host pair
+ * onto the same ID).
+ *
+ * Migration note: this changes the ID derived for a given pair, so DM objects,
+ * read status and archive rows written under the old truncated scheme will not
+ * be matched by the new ID. `resolveConversationId` first looks up the existing
+ * conversation ID stored on prior DM objects, so already-threaded conversations
+ * keep working; only the synchronous `getConversationId` fallback (no prior
+ * message, archive, read-status) changes. There is no automatic backfill: the
+ * old IDs were collision-prone and are intentionally not reproduced.
+ */
+export function getConversationId(
+  baseUrl: string,
+  ap1: string,
+  ap2: string,
+): string {
+  const [p1, p2] = [ap1, ap2].sort();
+  const bytes = new TextEncoder().encode(`${p1}\n${p2}`);
+  // base64url, no padding: URL-safe and free of characters that would be
+  // stripped, so the full (collision-free) encoding is preserved.
+  const encodedPair = base64UrlEncode(bytes.buffer);
+  return `${baseUrl}/ap/conversations/${encodedPair}`;
+}

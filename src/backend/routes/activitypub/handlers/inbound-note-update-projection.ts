@@ -25,7 +25,7 @@ import {
   inboundNoteParentAdmissionSql,
   type InboundNoteParentAdmission,
 } from "./inbound-note-parent-admission.ts";
-import { getConversationId } from "../../dm/query-helpers.ts";
+import { getConversationId } from "../../../lib/dm-conversation-id.ts";
 import {
   boundInboundContent,
   boundInboundNoteAttachmentsJson,

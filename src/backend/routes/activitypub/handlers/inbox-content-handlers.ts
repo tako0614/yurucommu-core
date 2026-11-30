@@ -78,7 +78,7 @@ import {
   isLocal,
   isSafeRemoteUrl,
 } from "../../../federation-helpers.ts";
-import { getConversationId } from "../../dm/query-helpers.ts";
+import { getConversationId } from "../../../lib/dm-conversation-id.ts";
 import {
   fetchAndUpsertActorCache,
   getInstanceFetchSignerByDb,
