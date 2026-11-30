@@ -1,5 +1,6 @@
 import { inArray } from "drizzle-orm";
-import { actorCache, actors, type Database } from "../../db/index.ts";
+import type { Database } from "../../db/database.ts";
+import { actorCache, actors } from "../../db/schema.ts";
 import { chunkForInClause } from "./chunk.ts";
 
 /**
