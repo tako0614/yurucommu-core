@@ -14,7 +14,7 @@ import {
   continueEndpointRecovery,
 } from "../../lib/delivery/endpoint-recovery.ts";
 import { upsertDeliveryJob } from "../../lib/delivery/queue.ts";
-import { reapDrainedTombstones } from "../../routes/actors.ts";
+import { reapDrainedTombstones } from "../../lib/actor-tombstones.ts";
 import type { Env } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 

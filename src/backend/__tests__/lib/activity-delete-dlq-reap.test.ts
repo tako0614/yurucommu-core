@@ -10,7 +10,7 @@ import {
 } from "../../../db/index.ts";
 import { processReconcileJob } from "../../lib/delivery/queue-batching.ts";
 import type { DeliveryQueueMessageV1 } from "../../lib/delivery/types.ts";
-import { reapDrainedTombstones } from "../../routes/actors.ts";
+import { reapDrainedTombstones } from "../../lib/actor-tombstones.ts";
 import type { IQueueMessage } from "../../runtime/queue.ts";
 import type { Env } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";

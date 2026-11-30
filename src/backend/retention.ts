@@ -3,7 +3,7 @@ import { enqueuePendingNotificationPushJobs } from "./lib/notification-push.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
 import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
-import { reapDrainedTombstones } from "./routes/actors.ts";
+import { reapDrainedTombstones } from "./lib/actor-tombstones.ts";
 import { cleanupExpiredStories } from "./routes/stories/query-helpers.ts";
 import { reapRemoteActorFetchFailures } from "./lib/activitypub-actor-cache.ts";
 import { drainMediaBlobDeletionJobs } from "./lib/object-delete-cascade.ts";

@@ -29,7 +29,8 @@ import {
 } from "../../../db/index.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
 import authRoutes from "../../routes/auth.ts";
-import actorsRoutes, { reapDrainedTombstones } from "../../routes/actors.ts";
+import actorsRoutes from "../../routes/actors.ts";
+import { reapDrainedTombstones } from "../../lib/actor-tombstones.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";
