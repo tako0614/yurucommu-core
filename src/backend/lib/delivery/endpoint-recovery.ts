@@ -9,7 +9,7 @@ import {
   type D1Statement,
 } from "../../../db/index.ts";
 import type { Env } from "../../types.ts";
-import { isSafeRemoteUrl } from "../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../ssrf.ts";
 import { filterBlockedActorApIdsStrict } from "../blocklist.ts";
 import {
   prepareDeliveryResolutionJobs,

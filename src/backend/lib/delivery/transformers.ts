@@ -1,6 +1,8 @@
-import { isSafeRemoteUrl } from "../../federation-helpers.ts";
-import { localSubstrateRemoteFetchesEnabled } from "../ssrf.ts";
 import { bytesToHex } from "../hex.ts";
+import {
+  isSafeRemoteUrl,
+  localSubstrateRemoteFetchesEnabled,
+} from "../ssrf.ts";
 
 export const DELIVERY_ENDPOINT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
