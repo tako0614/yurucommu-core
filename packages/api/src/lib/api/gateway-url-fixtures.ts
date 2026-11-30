@@ -1,13 +1,12 @@
 /**
  * Shared gateway-URL acceptance table.
  *
- * Consumed by BOTH the browser-push validator (this package) and the server's
- * notification pusher contract (backend), each in an equivalence test, so the
- * two independent copies of the URL policy cannot silently diverge into a
- * "client accepts / server rejects" mismatch.
+ * The browser and server entry points both use this table to test the
+ * URL syntax and canonicalization they share.
  *
  * `valid` is whether the URL is an acceptable gateway. Bound-length-only cases
- * are omitted because only the server enforces the 2048-char cap.
+ * are tested at the server boundary, which applies the 2,048-character
+ * registration limit to the trimmed input.
  */
 export interface GatewayUrlCase {
   readonly url: string;

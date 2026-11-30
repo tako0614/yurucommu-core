@@ -12,6 +12,7 @@
  * import Takosumi source at runtime.
  */
 
+import { normalizePushGatewayUrl } from "../../../packages/api/src/types/notification-push-url.ts";
 import { base64UrlDecode } from "./web-push/bytes.ts";
 import { isP256UncompressedPoint } from "./web-push/p256.ts";
 
@@ -288,32 +289,10 @@ export function parseNotificationPusherDeleteRequest(
 
 export function normalizeGatewayUrl(value: unknown): string | null {
   const text = parseBoundedString(value, 2048);
-  if (!text) return null;
-  try {
-    const url = new URL(text);
-    if (url.username || url.password || url.hash) return null;
-    if (url.protocol === "https:") {
-      if (url.port && url.port !== "443") return null;
-      if (!isPublicHttpsHostname(url.hostname)) return null;
-      return url.toString();
-    }
-    if (url.protocol !== "http:" || !isLoopbackHostname(url.hostname)) {
-      return null;
-    }
-    return url.toString();
-  } catch {
-    return null;
-  }
+  return text ? normalizePushGatewayUrl(text) : null;
 }
 
-export function isLoopbackGatewayUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" && isLoopbackHostname(url.hostname);
-  } catch {
-    return false;
-  }
-}
+export { isLoopbackGatewayUrl } from "../../../packages/api/src/types/notification-push-url.ts";
 
 function parseProduct(value: unknown): SocialNotificationProduct | null {
   return SOCIAL_NOTIFICATION_PRODUCTS.includes(
@@ -401,56 +380,6 @@ function bad<T>(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    normalized === "::1"
-  ) {
-    return true;
-  }
-  const octets = normalized.split(".").map(Number);
-  return (
-    octets.length === 4 &&
-    octets.every(
-      (part) => Number.isInteger(part) && part >= 0 && part <= 255,
-    ) &&
-    octets[0] === 127
-  );
-}
-
-function isPublicHttpsHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  // A trailing dot is the same DNS name as without it, so `localhost.`,
-  // `metadata.google.internal.` or `intranet.` would slip past the suffix and
-  // single-label checks below. Refuse empty labels outright.
-  if (normalized.split(".").some((label) => label === "")) return false;
-  if (
-    !normalized.includes(".") ||
-    normalized.endsWith(".localhost") ||
-    normalized.endsWith(".local") ||
-    normalized.endsWith(".internal") ||
-    normalized.endsWith(".home") ||
-    normalized.endsWith(".lan")
-  ) {
-    return false;
-  }
-
-  const ipv4 = normalized.split(".").map(Number);
-  if (
-    ipv4.length === 4 &&
-    ipv4.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)
-  ) {
-    return false;
-  }
-
-  // Any colon denotes an IPv6 literal. Reject local/private/non-routable IPv6
-  // and public literals alike for v1; operators should use an allowlisted DNS
-  // name so HTTPS identity remains meaningful.
-  return !normalized.includes(":");
 }
 
 function utf8Bytes(value: string): number {
