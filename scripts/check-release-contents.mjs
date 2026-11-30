@@ -79,6 +79,7 @@ requireFiles(
     "src/backend/lib/notification-push.ts",
     "src/backend/lib/notification-pusher-contract.ts",
     "src/backend/lib/notification-pushers.ts",
+    "src/backend/lib/web-push/delivery.ts",
     "src/backend/routes/notification-pushers.ts",
   ].filter(Boolean),
   errors,

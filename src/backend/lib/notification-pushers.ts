@@ -22,6 +22,21 @@ export const MAX_NOTIFICATION_PUSHERS_PER_APP = 8;
 export const NOTIFICATION_PUSHER_RETENTION_DAYS = 90;
 export const MAX_NOTIFICATION_PUSHER_PURGE = 50;
 
+const DEFAULT_GATEWAY_TIMEOUT_MS = 10_000;
+
+export type StoredPusher = {
+  id: string;
+  actorApId: string;
+  product: string;
+  kind: string;
+  appId: string;
+  pushkey: string;
+  pushkeyHash: string;
+  lang: string | null;
+  dataJson: string;
+  gatewayUrl: string;
+};
+
 interface NotificationPusherRegistrationCommon {
   readonly id: string;
   readonly app_id: string;
@@ -76,6 +91,14 @@ export function isWebPushEndpointAllowed(env: Env, value: string): boolean {
     return isTruthy(env.YURUCOMMU_NOTIFICATION_PUSH_ALLOW_INSECURE_LOOPBACK);
   }
   return new URL(normalized).protocol === "https:";
+}
+
+export function parseNotificationPushTimeoutMs(
+  value: string | undefined,
+): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_GATEWAY_TIMEOUT_MS;
+  return Math.max(250, Math.min(30_000, Math.floor(parsed)));
 }
 
 /**
@@ -307,6 +330,27 @@ export async function deleteNotificationPusher(
         input.scope === null
           ? undefined
           : eq(notificationPushers.scope, input.scope),
+      ),
+    );
+}
+
+/** Delete only while the observed owner, route, and session binding match. */
+export async function deletePusherRow(
+  db: Database,
+  row: StoredPusher,
+): Promise<void> {
+  await db
+    .delete(notificationPushers)
+    .where(
+      and(
+        eq(notificationPushers.id, row.id),
+        eq(notificationPushers.actorApId, row.actorApId),
+        eq(notificationPushers.product, row.product),
+        eq(notificationPushers.pushkeyHash, row.pushkeyHash),
+        eq(notificationPushers.pushkey, row.pushkey),
+        eq(notificationPushers.dataJson, row.dataJson),
+        eq(notificationPushers.kind, row.kind),
+        eq(notificationPushers.gatewayUrl, row.gatewayUrl),
       ),
     );
 }
