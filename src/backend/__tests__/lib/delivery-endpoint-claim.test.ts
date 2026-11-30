@@ -19,10 +19,7 @@ import type {
   DeliveryQueueMessageV1,
 } from "../../lib/delivery/types.ts";
 import { handleDelete } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";
@@ -36,11 +33,12 @@ async function freshDb(): Promise<Database> {
   return (await createTestDb()).db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { MEDIA: undefined, APP_URL },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => APP_URL,
+    getMedia: () => undefined,
+  };
 }
 
 function deleteRemoteActor(): Activity {

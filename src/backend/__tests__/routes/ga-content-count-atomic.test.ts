@@ -7,10 +7,7 @@ import {
   handleCreate,
   handleDelete,
 } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 // ---------------------------------------------------------------------------
@@ -87,11 +84,12 @@ async function setup(): Promise<Database> {
   return db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { MEDIA: undefined },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => APP_URL,
+    getMedia: () => undefined,
+  };
 }
 
 function recipientRow() {

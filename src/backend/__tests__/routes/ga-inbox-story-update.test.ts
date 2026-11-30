@@ -14,10 +14,7 @@ import {
   objects,
   storyVotes,
 } from "../../../db/index.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 
 const ALICE = "https://remote.example/users/alice";
 const STORY_ID = "https://remote.example/stories/s1";
@@ -151,10 +148,15 @@ async function freshDb(): Promise<Database> {
   return (await createTestDb()).db;
 }
 
-function ctx(db: Database): ActivityContext {
+function ctx(db: Database, baseUrl?: string) {
   return {
-    get: (key: string) => (key === "db" ? db : undefined),
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => {
+      if (!baseUrl) throw new Error("This fixture does not supply a base URL");
+      return baseUrl;
+    },
+    getMedia: () => undefined,
+  };
 }
 
 function storyActivity(): Activity {
@@ -1367,11 +1369,8 @@ test("inbound Create(Story) from a blocked actor is dropped (not stored)", async
 test("terminal Delete keeps a late Story out of object storage", async () => {
   const db = await freshDb();
   await seedAlice(db);
-  const context = {
-    ...ctx(db),
-    env: { APP_URL: "https://yuru.test" },
-  } as ActivityContext;
-  await handleDelete(context, {
+  const dependencies = ctx(db, "https://yuru.test");
+  await handleDelete(dependencies, {
     id: `${ALICE}/activities/delete-story-terminal`,
     type: "Delete",
     actor: ALICE,
@@ -1385,7 +1384,7 @@ test("terminal Delete keeps a late Story out of object storage", async () => {
     .where(eq(actors.apId, local))
     .get())!;
   await handleCreate(
-    context,
+    dependencies,
     storyActivity(),
     recipient,
     ALICE,
@@ -1400,11 +1399,8 @@ test("terminal Delete keeps a fetched Announce target from rematerializing", asy
   const db = await freshDb();
   await seedAlice(db);
   fetchedUrls.length = 0;
-  const context = {
-    ...ctx(db),
-    env: { APP_URL: "https://yuru.test" },
-  } as ActivityContext;
-  await handleDelete(context, {
+  const dependencies = ctx(db, "https://yuru.test");
+  await handleDelete(dependencies, {
     id: `${ALICE}/activities/delete-announced-terminal`,
     type: "Delete",
     actor: ALICE,
@@ -1426,12 +1422,9 @@ test("terminal Delete keeps a fetched Announce target from rematerializing", asy
 test("fetched public Note folds an admitted signed Update before first materialization", async () => {
   const db = await freshDb();
   await seedAlice(db);
-  const context = {
-    ...ctx(db),
-    env: { APP_URL: "https://yuru.test" },
-  } as ActivityContext;
+  const dependencies = ctx(db, "https://yuru.test");
   await handleUpdate(
-    context,
+    dependencies,
     {
       id: `${ALICE}/activities/early-fetched-edit`,
       type: "Update",
@@ -1465,12 +1458,9 @@ test("fetched public Note folds an admitted signed Update before first materiali
 test("fetched public snapshot cannot discard a pending signed private reach restriction", async () => {
   const db = await freshDb();
   await seedAlice(db);
-  const context = {
-    ...ctx(db),
-    env: { APP_URL: "https://yuru.test" },
-  } as ActivityContext;
+  const dependencies = ctx(db, "https://yuru.test");
   await handleUpdate(
-    context,
+    dependencies,
     {
       id: `${ALICE}/activities/early-fetched-private-edit`,
       type: "Update",

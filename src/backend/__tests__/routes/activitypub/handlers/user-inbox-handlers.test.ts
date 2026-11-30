@@ -154,9 +154,6 @@ function createMockContext(
       if (key === "db") return db;
       return null;
     },
-    // handleDelete reads `c.env.MEDIA` to pass an object-store binding into
-    // deleteObjectCascade. No R2 in this unit test, so MEDIA is absent; the
-    // cascade skips the blob purge. `env` must exist or `c.env.MEDIA` throws.
     env: {},
   } as unknown as ActivityContext;
 }
@@ -338,11 +335,12 @@ test("userInboxHandlers hardening - handleDelete performs dependent deletes and 
       .select()
       .from(objects)
       .where(eq(objects.apId, other));
-    const context = {
-      get: (key: string) => (key === "db" ? db : null),
-      env: { APP_URL: origin },
-    } as unknown as ActivityContext;
-    await handleDelete(context, {
+    const dependencies = {
+      getDb: () => db,
+      getBaseUrl: () => origin,
+      getMedia: () => undefined,
+    };
+    await handleDelete(dependencies, {
       id: origin + "/ap/activities/delete-1",
       type: "Delete",
       actor: author,

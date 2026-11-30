@@ -650,6 +650,21 @@ type UserInboxHandler = {
   sourceActivityId: string;
 };
 
+function inboundObjectDependencies(c: HonoContext) {
+  // Keep binding reads at their use sites, including across deletion awaits.
+  return {
+    getDb: () => c.get("db"),
+    getBaseUrl: () => c.env.APP_URL,
+  };
+}
+
+function dispatchInboundDelete(c: HonoContext, activity: Activity) {
+  return handleDelete(
+    { ...inboundObjectDependencies(c), getMedia: () => c.env.MEDIA },
+    activity,
+  );
+}
+
 async function dispatchUserActivity(
   c: HonoContext,
   activityType: string,
@@ -677,16 +692,22 @@ async function dispatchUserActivity(
       await handleLike(c, activity, actor, baseUrl);
       break;
     case "Create":
-      await handleCreate(c, activity, recipient, actor, baseUrl);
+      await handleCreate(
+        { getDb: () => c.get("db") },
+        activity,
+        recipient,
+        actor,
+        baseUrl,
+      );
       break;
     case "Delete":
-      await handleDelete(c, activity);
+      await dispatchInboundDelete(c, activity);
       break;
     case "Announce":
       await handleAnnounce(c, activity, actor, baseUrl);
       break;
     case "Update":
-      await handleUpdate(c, activity, actor);
+      await handleUpdate(inboundObjectDependencies(c), activity, actor);
       break;
     case "Reject":
       await handleReject(c, activity, actor);
@@ -735,10 +756,10 @@ async function dispatchInstanceActivity(
       await handleAccept(c, activity, actor);
       break;
     case "Delete":
-      await handleDelete(c, activity);
+      await dispatchInboundDelete(c, activity);
       break;
     case "Update":
-      await handleUpdate(c, activity, actor);
+      await handleUpdate(inboundObjectDependencies(c), activity, actor);
       break;
     case "Reject":
       await handleReject(c, activity, actor);
@@ -907,10 +928,10 @@ ap.post("/ap/actor/inbox", async (c) => {
           await handleGroupCreate(c, activity, instActor, actor, baseUrl);
           break;
         case "Update":
-          await handleUpdate(c, activity, actor);
+          await handleUpdate(inboundObjectDependencies(c), activity, actor);
           break;
         case "Delete":
-          await handleDelete(c, activity);
+          await dispatchInboundDelete(c, activity);
           break;
       }
     },

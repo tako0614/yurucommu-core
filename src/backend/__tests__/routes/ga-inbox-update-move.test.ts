@@ -224,7 +224,11 @@ test("handleUpdate(Person) re-fetches and upserts the remote actor immediately",
     object: { id: ALICE, type: "Person" },
   };
 
-  await handleUpdate(ctx(db), activity, ALICE);
+  await handleUpdate(
+    { getDb: () => db, getBaseUrl: () => APP_URL },
+    activity,
+    ALICE,
+  );
 
   // The actor was re-fetched from origin (not silently ignored).
   expect(fetchedUrls).toContain(ALICE);
@@ -462,7 +466,11 @@ test("handleUpdate(actor) rejects when the object id does not match the actor", 
     },
   };
 
-  await handleUpdate(ctx(db), activity, ALICE);
+  await handleUpdate(
+    { getDb: () => db, getBaseUrl: () => APP_URL },
+    activity,
+    ALICE,
+  );
 
   expect(fetchedUrls).toEqual([]);
 });

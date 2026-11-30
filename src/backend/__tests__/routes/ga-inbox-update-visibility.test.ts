@@ -21,10 +21,7 @@ import {
   handleCreate,
   handleUpdate,
 } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import dmContactRoutes from "../../routes/dm/conversations.ts";
 import dmMessageRoutes from "../../routes/dm/messages.ts";
 import { getConversationId } from "../../routes/dm/query-helpers.ts";
@@ -93,11 +90,11 @@ async function setup(): Promise<Database> {
   return db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { APP_URL, MEDIA: undefined },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => APP_URL,
+  };
 }
 
 function fakeActor(apId: string, username: string): Actor {

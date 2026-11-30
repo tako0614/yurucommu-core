@@ -14,10 +14,7 @@ import {
 } from "../../../db/index.ts";
 import { handleCreate } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
 import { canViewerReadObjectFull } from "../../lib/post-visibility.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 
 // ---------------------------------------------------------------------------
 // Audit #8 findings #1 + #2 (HIGH, cross-federation private-content disclosure):
@@ -78,11 +75,10 @@ async function setup(): Promise<Database> {
   return db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { MEDIA: undefined, APP_URL },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+  };
 }
 
 function recipient(apId: string) {
