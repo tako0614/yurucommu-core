@@ -37,6 +37,10 @@ export function computeRetryDelaySeconds(nextAttempt: number): number {
   return Math.max(1, Math.round(base * jitterFactor));
 }
 
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
 export function safeParseIsoTimeMs(
   value: string | null | undefined,
 ): number | null {
