@@ -8,6 +8,7 @@ import {
   actors,
   affectedRowCount,
   inboundActivityClaims,
+  type Database,
 } from "../../../db/index.ts";
 import {
   activityApId,
@@ -181,7 +182,7 @@ type ParsedActivity = {
 };
 
 /**
- * Shared pipeline for both inbox endpoints: size check, signature verification,
+ * Shared pipeline for the inbox routes: size check, signature verification,
  * JSON parse, field extraction, and actor-mismatch check. Returns either a
  * parsed result or a Response that should be returned immediately.
  */
@@ -378,12 +379,9 @@ const PROCESSED_DONE = 1;
 const PROCESSED_UNDELIVERABLE = 2;
 
 /**
- * A request that owns dispatch for an inbound activity. After running the
- * handler the caller MUST call `commitActivityDispatch` on success so a
- * subsequent (re)delivery is suppressed. On handler failure the caller does
- * nothing extra: the row stays `processed = 0`, so a peer retry re-dispatches
- * and completes the effect instead of being permanently black-holed by the
- * dedup row.
+ * A request's fenced ownership of an inbound activity. The inbox dispatch
+ * controller uses this token to commit a terminal outcome or release the claim
+ * after a dispatch failure.
  */
 type ActivityDispatchClaim = {
   activityId: string;
@@ -831,6 +829,51 @@ async function applyInboxDomainRateLimit(
   return null;
 }
 
+type InboxDispatchOutcome =
+  "accepted" | "no-local-recipient" | "invalid-addressing";
+
+async function dispatchInboxActivity(
+  c: HonoContext,
+  baseUrl: string,
+  dispatch: (result: ParsedActivity) => Promise<InboxDispatchOutcome | void>,
+  logFailure: (result: ParsedActivity, error: unknown) => void,
+): Promise<Response> {
+  const result = await verifyAndParseInbox(c, baseUrl);
+  if (result instanceof Response) return result;
+
+  const throttled = await applyInboxDomainRateLimit(c, result.actor);
+  if (throttled) return throttled;
+
+  const claim = await claimActivityForDispatch(c, result);
+  if (claim instanceof Response) return claim;
+
+  try {
+    const outcome = await dispatch(result);
+    const undeliverableMessage =
+      outcome === "no-local-recipient"
+        ? "No local recipient for this activity"
+        : outcome === "invalid-addressing"
+          ? "Invalid or oversized addressing"
+          : null;
+    await commitActivityDispatch(
+      c,
+      claim,
+      undeliverableMessage === null ? PROCESSED_DONE : PROCESSED_UNDELIVERABLE,
+    );
+    if (undeliverableMessage !== null) {
+      return c.json({ error: undeliverableMessage }, 422);
+    }
+    // The shared inbox's early responses have always been built inside this
+    // error boundary. Ordinary dispatch completion responds after it.
+    if (outcome === "accepted") return c.body(null, 202);
+  } catch (error) {
+    logFailure(result, error);
+    return retryableDispatchFailure(c, claim);
+  }
+
+  return c.body(null, 202);
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -841,61 +884,45 @@ ap.post("/ap/actor/inbox", async (c) => {
   const instActor = await getInstanceActor(c);
   const baseUrl = c.env.APP_URL;
 
-  const result = await verifyAndParseInbox(c, baseUrl);
-  if (result instanceof Response) return result;
-
-  const throttled = await applyInboxDomainRateLimit(c, result.actor);
-  if (throttled) return throttled;
-
-  const claim = await claimActivityForDispatch(c, result);
-  if (claim instanceof Response) return claim;
-
-  const { activity, activityType, actor } = result;
-
-  // The activity row is stored (processed = 0) before group dispatch. A thrown
-  // handler is isolated and logged WITHOUT committing, so the row stays
-  // `processed = 0` and a peer retry re-dispatches to complete the effect rather
-  // than being permanently suppressed by the dedup row (#9). A successful
-  // dispatch commits (processed = 1) so retries are skipped; failure releases
-  // the fenced claim and returns retryable 503.
-  try {
-    switch (activityType) {
-      case "Follow":
-        await handleGroupFollow(
-          c,
-          activity,
-          instActor,
-          actor,
-          baseUrl,
-          result.activityId,
-          result.sourceActivityId,
-        );
-        break;
-      case "Undo":
-        await handleGroupUndo(c, activity, instActor, actor);
-        break;
-      case "Create":
-        await handleGroupCreate(c, activity, instActor, actor, baseUrl);
-        break;
-      case "Update":
-        await handleUpdate(c, activity, actor);
-        break;
-      case "Delete":
-        await handleDelete(c, activity);
-        break;
-    }
-    await commitActivityDispatch(c, claim);
-  } catch (e) {
-    log.error("Actor-inbox dispatch failed", {
-      event: "ap.actor_inbox.dispatch_error",
-      activityType,
-      actor,
-      error: e,
-    });
-    return retryableDispatchFailure(c, claim);
-  }
-
-  return c.body(null, 202);
+  return dispatchInboxActivity(
+    c,
+    baseUrl,
+    async ({ activity, activityType, actor, activityId, sourceActivityId }) => {
+      switch (activityType) {
+        case "Follow":
+          await handleGroupFollow(
+            c,
+            activity,
+            instActor,
+            actor,
+            baseUrl,
+            activityId,
+            sourceActivityId,
+          );
+          break;
+        case "Undo":
+          await handleGroupUndo(c, activity, instActor, actor);
+          break;
+        case "Create":
+          await handleGroupCreate(c, activity, instActor, actor, baseUrl);
+          break;
+        case "Update":
+          await handleUpdate(c, activity, actor);
+          break;
+        case "Delete":
+          await handleDelete(c, activity);
+          break;
+      }
+    },
+    ({ activityType, actor }, error) => {
+      log.error("Actor-inbox dispatch failed", {
+        event: "ap.actor_inbox.dispatch_error",
+        activityType,
+        actor,
+        error,
+      });
+    },
+  );
 });
 
 // Community (Group) inbox — a remote joins a community by POSTing a Follow
@@ -913,47 +940,37 @@ ap.post("/ap/groups/:name/inbox", async (c) => {
   );
   if (!community) return c.json({ error: "Community not found" }, 404);
 
-  const result = await verifyAndParseInbox(c, baseUrl);
-  if (result instanceof Response) return result;
-
-  const throttled = await applyInboxDomainRateLimit(c, result.actor);
-  if (throttled) return throttled;
-
-  const claim = await claimActivityForDispatch(c, result);
-  if (claim instanceof Response) return claim;
-
-  const { activity, activityType, actor } = result;
-
-  try {
-    switch (activityType) {
-      case "Follow":
-        await handleGroupFollow(
-          c,
-          activity,
-          community,
-          actor,
-          baseUrl,
-          result.activityId,
-          result.sourceActivityId,
-        );
-        break;
-      case "Undo":
-        await handleGroupUndo(c, activity, community, actor);
-        break;
-    }
-    await commitActivityDispatch(c, claim);
-  } catch (e) {
-    log.error("Community-inbox dispatch failed", {
-      event: "ap.community_inbox.dispatch_error",
-      activityType,
-      actor,
-      community: community.apId,
-      error: e,
-    });
-    return retryableDispatchFailure(c, claim);
-  }
-
-  return c.body(null, 202);
+  return dispatchInboxActivity(
+    c,
+    baseUrl,
+    async ({ activity, activityType, actor, activityId, sourceActivityId }) => {
+      switch (activityType) {
+        case "Follow":
+          await handleGroupFollow(
+            c,
+            activity,
+            community,
+            actor,
+            baseUrl,
+            activityId,
+            sourceActivityId,
+          );
+          break;
+        case "Undo":
+          await handleGroupUndo(c, activity, community, actor);
+          break;
+      }
+    },
+    ({ activityType, actor }, error) => {
+      log.error("Community-inbox dispatch failed", {
+        event: "ap.community_inbox.dispatch_error",
+        activityType,
+        actor,
+        community: community.apId,
+        error,
+      });
+    },
+  );
 });
 
 ap.post("/ap/users/:username/inbox", async (c) => {
@@ -967,43 +984,28 @@ ap.post("/ap/users/:username/inbox", async (c) => {
   });
   if (!recipient) return c.json({ error: "Actor not found" }, 404);
 
-  const result = await verifyAndParseInbox(c, baseUrl);
-  if (result instanceof Response) return result;
-
-  const throttled = await applyInboxDomainRateLimit(c, result.actor);
-  if (throttled) return throttled;
-
-  const claim = await claimActivityForDispatch(c, result);
-  if (claim instanceof Response) return claim;
-
-  const { activity, activityType, actor, sourceActivityId } = result;
-
-  // The activity row is stored (processed = 0) before dispatch. If a handler
-  // throws we leave it uncommitted so a peer retry re-dispatches and completes
-  // the effect, instead of the dedup row permanently suppressing it (#9); on
-  // success we commit (processed = 1) so retries are skipped. Failure releases
-  // the fenced claim and returns retryable 503 so the peer can complete it.
-  try {
-    await cacheRemoteActor(c, actor, baseUrl);
-    await dispatchUserActivity(c, activityType, activity, {
-      recipient,
-      actor,
-      baseUrl,
-      sourceActivityId,
-    });
-    await commitActivityDispatch(c, claim);
-  } catch (e) {
-    log.error("User-inbox dispatch failed", {
-      event: "ap.user_inbox.dispatch_error",
-      activityType,
-      actor,
-      recipient: recipient.apId,
-      error: e,
-    });
-    return retryableDispatchFailure(c, claim);
-  }
-
-  return c.body(null, 202);
+  return dispatchInboxActivity(
+    c,
+    baseUrl,
+    async ({ activity, activityType, actor, sourceActivityId }) => {
+      await cacheRemoteActor(c, actor, baseUrl);
+      await dispatchUserActivity(c, activityType, activity, {
+        recipient,
+        actor,
+        baseUrl,
+        sourceActivityId,
+      });
+    },
+    ({ activityType, actor }, error) => {
+      log.error("User-inbox dispatch failed", {
+        event: "ap.user_inbox.dispatch_error",
+        activityType,
+        actor,
+        recipient: recipient.apId,
+        error,
+      });
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -1187,192 +1189,174 @@ async function resolveObjectActorTarget(
   return { scoped: false, target: null };
 }
 
+async function dispatchSharedInboxActivity(
+  c: HonoContext,
+  db: Database,
+  baseUrl: string,
+  { activity, activityType, actor, sourceActivityId }: ParsedActivity,
+): Promise<InboxDispatchOutcome | void> {
+  await cacheRemoteActor(c, actor, baseUrl);
+
+  if (!isHandledActivityType(activityType)) {
+    log.warn("Unhandled activity type", {
+      event: "ap.activity.unhandled_type",
+      activityType,
+      actor,
+    });
+    return "accepted";
+  }
+
+  const declared = ACTIVITY_ADDRESSING[activityType];
+
+  // ---- object-actor: the recipient is the actor NAMED by the activity ----
+  // Follow / Block / Undo(Follow|Block). Routing these through a follower
+  // fan-out would key the handler off the wrong actor (bogus edge / Accept
+  // from the wrong actor / followerCount drift) or drop the request when the
+  // sender has no local followers.
+  if (declared === "object-actor") {
+    const objectScoped = await resolveObjectActorTarget(
+      c,
+      activityType,
+      activity,
+      baseUrl,
+    );
+    if (objectScoped.scoped) {
+      if (!objectScoped.target && objectScoped.noop) {
+        // Idempotent no-op (duplicate Undo of an edge that is already gone).
+        return "accepted";
+      }
+      if (!objectScoped.target) {
+        // Named a local actor we do not have (or named none at all). This is
+        // not a completed delivery: mark it undeliverable so it is countable
+        // and answer 422 instead of a 202 the peer would read as success.
+        log.info("Shared-inbox object-actor activity names no local target", {
+          event: "ap.shared_inbox.object_actor_no_target",
+          activityType,
+          actor,
+          object: getActivityObjectId(activity),
+        });
+        return "no-local-recipient";
+      }
+      await dispatchUserActivity(c, activityType, activity, {
+        recipient: objectScoped.target,
+        actor,
+        baseUrl,
+        sourceActivityId,
+      });
+      return "accepted";
+    }
+    // Undo(Like|Announce): actor-keyed and idempotent, with no local actor
+    // target — dispatch ONCE like any other instance-scoped activity. It used
+    // to fall through to the follower fan-out, which ran the handler (and its
+    // whole-table counter recompute) once per local follower.
+    await dispatchInstanceActivity(c, activityType, activity, actor, baseUrl);
+    return "accepted";
+  }
+
+  // ---- instance: the handler resolves its own target ----
+  // Accept / Delete / Update / Reject / Flag / Move, plus Like / Announce
+  // (whose handlers take `_recipient` and key off the object's attributedTo).
+  if (declared === "instance") {
+    await dispatchInstanceActivity(c, activityType, activity, actor, baseUrl);
+    return "accepted";
+  }
+
+  // ---- addressed: read the activity's own addressing ----
+  const resolution = await resolveAddressedRecipients(
+    db,
+    activity,
+    actor,
+    baseUrl,
+    MAX_SHARED_INBOX_FANOUT,
+  );
+
+  if (resolution.invalidReason) {
+    log.warn("Shared-inbox activity has invalid addressing", {
+      event: "ap.shared_inbox.addressing_invalid",
+      activityType,
+      actor,
+      reason: resolution.invalidReason,
+    });
+    return "invalid-addressing";
+  }
+
+  if (resolution.recipients.length === 0) {
+    if (resolution.cls === "audience") {
+      // The activity addressed a COLLECTION (Public / followers) and nobody
+      // here subscribes to the sender. That is a genuine no-op: the peer did
+      // not name us, so there is nothing that failed to arrive. Commit it
+      // done and answer 202.
+      log.info("Shared-inbox audience activity has no local subscribers", {
+        event: "ap.shared_inbox.no_subscribers",
+        activityType,
+        actor,
+      });
+      return "accepted";
+    }
+    // The activity named SPECIFIC recipients (or named nobody at all) and
+    // none of them resolved to a local actor. Undeliverable, NOT a no-op:
+    // the previous code committed `processed = 1` here, which made a DM or a
+    // Like from someone the addressee does not follow permanently
+    // unrecoverable — every retry was suppressed by the dedup row behind a
+    // 202. `processed = 2` keeps the two outcomes distinguishable
+    // (`SELECT count(*) FROM activities WHERE processed = 2` is the meter for
+    // this defect class) and 422 tells the peer the delivery failed.
+    log.warn("Shared-inbox activity resolved no local recipients", {
+      event: "ap.shared_inbox.undeliverable",
+      activityType,
+      actor,
+      addressing: resolution.cls,
+      addresses: resolution.addresses,
+    });
+    return "no-local-recipient";
+  }
+
+  let dispatchFailed = false;
+  for (const recipient of resolution.recipients) {
+    // Isolate per-recipient failures: a single local recipient whose handler
+    // throws must not abort delivery to the others or turn the whole shared
+    // delivery into a 5xx (which would make the sending peer retry and
+    // redeliver to every recipient).
+    try {
+      await dispatchUserActivity(c, activityType, activity, {
+        recipient,
+        actor,
+        baseUrl,
+        sourceActivityId,
+      });
+    } catch (e) {
+      dispatchFailed = true;
+      log.error("Shared-inbox dispatch failed for one recipient", {
+        event: "ap.shared_inbox.dispatch_error",
+        activityType,
+        actor,
+        recipient: recipient.apId,
+        error: e,
+      });
+    }
+  }
+  if (dispatchFailed) {
+    throw new Error("One or more shared-inbox recipient dispatches failed");
+  }
+}
+
 ap.post("/ap/inbox", async (c) => {
   const baseUrl = c.env.APP_URL;
   const db = c.get("db");
 
-  const result = await verifyAndParseInbox(c, baseUrl);
-  if (result instanceof Response) return result;
-
-  const throttled = await applyInboxDomainRateLimit(c, result.actor);
-  if (throttled) return throttled;
-
-  const claim = await claimActivityForDispatch(c, result);
-  if (claim instanceof Response) return claim;
-
-  const { activity, activityType, actor, sourceActivityId } = result;
-
-  // The dispatch below may throw before any handler runs (e.g. actor cache or
-  // recipient resolution faults). On such a failure we leave the row
-  // uncommitted (processed = 0) so a peer retry re-dispatches and completes
-  // delivery rather than being suppressed by the dedup row (#9); we commit it
-  // once dispatch has run so retries are skipped.
-  try {
-    await cacheRemoteActor(c, actor, baseUrl);
-
-    if (!isHandledActivityType(activityType)) {
-      log.warn("Unhandled activity type", {
-        event: "ap.activity.unhandled_type",
+  return dispatchInboxActivity(
+    c,
+    baseUrl,
+    (result) => dispatchSharedInboxActivity(c, db, baseUrl, result),
+    ({ activityType, actor }, error) => {
+      log.error("Shared-inbox dispatch failed", {
+        event: "ap.shared_inbox.dispatch_error",
         activityType,
         actor,
+        error,
       });
-      await commitActivityDispatch(c, claim, PROCESSED_DONE);
-      return c.body(null, 202);
-    }
-
-    const declared = ACTIVITY_ADDRESSING[activityType];
-
-    // ---- object-actor: the recipient is the actor NAMED by the activity ----
-    // Follow / Block / Undo(Follow|Block). Routing these through a follower
-    // fan-out would key the handler off the wrong actor (bogus edge / Accept
-    // from the wrong actor / followerCount drift) or drop the request when the
-    // sender has no local followers.
-    if (declared === "object-actor") {
-      const objectScoped = await resolveObjectActorTarget(
-        c,
-        activityType,
-        activity,
-        baseUrl,
-      );
-      if (objectScoped.scoped) {
-        if (!objectScoped.target && objectScoped.noop) {
-          // Idempotent no-op (duplicate Undo of an edge that is already gone).
-          await commitActivityDispatch(c, claim);
-          return c.body(null, 202);
-        }
-        if (!objectScoped.target) {
-          // Named a local actor we do not have (or named none at all). This is
-          // not a completed delivery: mark it undeliverable so it is countable
-          // and answer 422 instead of a 202 the peer would read as success.
-          log.info("Shared-inbox object-actor activity names no local target", {
-            event: "ap.shared_inbox.object_actor_no_target",
-            activityType,
-            actor,
-            object: getActivityObjectId(activity),
-          });
-          await commitActivityDispatch(c, claim, PROCESSED_UNDELIVERABLE);
-          return c.json({ error: "No local recipient for this activity" }, 422);
-        }
-        await dispatchUserActivity(c, activityType, activity, {
-          recipient: objectScoped.target,
-          actor,
-          baseUrl,
-          sourceActivityId,
-        });
-        await commitActivityDispatch(c, claim);
-        return c.body(null, 202);
-      }
-      // Undo(Like|Announce): actor-keyed and idempotent, with no local actor
-      // target — dispatch ONCE like any other instance-scoped activity. It used
-      // to fall through to the follower fan-out, which ran the handler (and its
-      // whole-table counter recompute) once per local follower.
-      await dispatchInstanceActivity(c, activityType, activity, actor, baseUrl);
-      await commitActivityDispatch(c, claim);
-      return c.body(null, 202);
-    }
-
-    // ---- instance: the handler resolves its own target ----
-    // Accept / Delete / Update / Reject / Flag / Move, plus Like / Announce
-    // (whose handlers take `_recipient` and key off the object's attributedTo).
-    if (declared === "instance") {
-      await dispatchInstanceActivity(c, activityType, activity, actor, baseUrl);
-      await commitActivityDispatch(c, claim);
-      return c.body(null, 202);
-    }
-
-    // ---- addressed: read the activity's own addressing ----
-    const resolution = await resolveAddressedRecipients(
-      db,
-      activity,
-      actor,
-      baseUrl,
-      MAX_SHARED_INBOX_FANOUT,
-    );
-
-    if (resolution.invalidReason) {
-      log.warn("Shared-inbox activity has invalid addressing", {
-        event: "ap.shared_inbox.addressing_invalid",
-        activityType,
-        actor,
-        reason: resolution.invalidReason,
-      });
-      await commitActivityDispatch(c, claim, PROCESSED_UNDELIVERABLE);
-      return c.json({ error: "Invalid or oversized addressing" }, 422);
-    }
-
-    if (resolution.recipients.length === 0) {
-      if (resolution.cls === "audience") {
-        // The activity addressed a COLLECTION (Public / followers) and nobody
-        // here subscribes to the sender. That is a genuine no-op: the peer did
-        // not name us, so there is nothing that failed to arrive. Commit it
-        // done and answer 202.
-        log.info("Shared-inbox audience activity has no local subscribers", {
-          event: "ap.shared_inbox.no_subscribers",
-          activityType,
-          actor,
-        });
-        await commitActivityDispatch(c, claim);
-        return c.body(null, 202);
-      }
-      // The activity named SPECIFIC recipients (or named nobody at all) and
-      // none of them resolved to a local actor. Undeliverable, NOT a no-op:
-      // the previous code committed `processed = 1` here, which made a DM or a
-      // Like from someone the addressee does not follow permanently
-      // unrecoverable — every retry was suppressed by the dedup row behind a
-      // 202. `processed = 2` keeps the two outcomes distinguishable
-      // (`SELECT count(*) FROM activities WHERE processed = 2` is the meter for
-      // this defect class) and 422 tells the peer the delivery failed.
-      log.warn("Shared-inbox activity resolved no local recipients", {
-        event: "ap.shared_inbox.undeliverable",
-        activityType,
-        actor,
-        addressing: resolution.cls,
-        addresses: resolution.addresses,
-      });
-      await commitActivityDispatch(c, claim, PROCESSED_UNDELIVERABLE);
-      return c.json({ error: "No local recipient for this activity" }, 422);
-    }
-
-    let dispatchFailed = false;
-    for (const recipient of resolution.recipients) {
-      // Isolate per-recipient failures: a single local recipient whose handler
-      // throws must not abort delivery to the others or turn the whole shared
-      // delivery into a 5xx (which would make the sending peer retry and
-      // redeliver to every recipient).
-      try {
-        await dispatchUserActivity(c, activityType, activity, {
-          recipient,
-          actor,
-          baseUrl,
-          sourceActivityId,
-        });
-      } catch (e) {
-        dispatchFailed = true;
-        log.error("Shared-inbox dispatch failed for one recipient", {
-          event: "ap.shared_inbox.dispatch_error",
-          activityType,
-          actor,
-          recipient: recipient.apId,
-          error: e,
-        });
-      }
-    }
-    if (dispatchFailed) {
-      throw new Error("One or more shared-inbox recipient dispatches failed");
-    }
-
-    await commitActivityDispatch(c, claim);
-  } catch (e) {
-    log.error("Shared-inbox dispatch failed", {
-      event: "ap.shared_inbox.dispatch_error",
-      activityType,
-      actor,
-      error: e,
-    });
-    return retryableDispatchFailure(c, claim);
-  }
-
-  return c.body(null, 202);
+    },
+  );
 });
 
 export default ap;
