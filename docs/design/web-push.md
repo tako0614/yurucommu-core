@@ -88,7 +88,9 @@ host sessionを持たない旧来のactor-only gateway登録は、従来の未bi
 
 `processNotificationPushJob` はキューのリース更新と再試行の記録を扱います。
 [`web-push/delivery.ts`](../../src/backend/lib/web-push/delivery.ts) はイベントの通知内容を一度組み立て、
-`webpush` の購読先を1件ずつ検査して `sendWebPush` で送ります。`http` のpusherにはgateway経由で送ります。
+`webpush` の購読先を1件ずつ検査して `sendWebPush` で送ります。
+[`notification-push-gateway.ts`](../../src/backend/lib/notification-push-gateway.ts) は `http` のpusherを
+送信先と通知形式でまとめ、Matrix Push Gateway へ送信し、応答に従って登録の削除や再試行を判定します。
 
 - 暗号化はRFC 8291（aes128gcm、record size 4096、1 record）。RFC 8291 付録Aのtest vectorで確かめています。
 - `Authorization: vapid t=<ES256 JWT>, k=<公開鍵>`。`aud` はendpointのorigin、`exp` は12時間後、`sub` は `APP_URL` の
