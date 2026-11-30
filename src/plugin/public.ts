@@ -1,7 +1,7 @@
-export { YURUCOMMU_BACKEND_PLUGIN_API_VERSION } from "../backend/public.ts";
+export { YURUCOMMU_BACKEND_PLUGIN_API_VERSION } from "./contract.ts";
 
 export type {
   BackendPluginContextV1,
   CreateYurucommuBackendAppOptionsV1,
   YurucommuBackendPluginV1,
-} from "../backend/public.ts";
+} from "./contract.ts";
