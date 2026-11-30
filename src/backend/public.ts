@@ -3,12 +3,12 @@ export {
   type BackendPluginContextV1,
   createYurucommuBackendApp,
   type CreateYurucommuBackendAppOptionsV1,
-  handleYurucommuQueueBatch,
   YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
   type YurucommuBackendDiscoveryClientV1,
   type YurucommuBackendDiscoveryOptionsV1,
   type YurucommuBackendPluginV1,
 } from "./index.ts";
+export { handleYurucommuQueueBatch } from "./lib/delivery/queue-consumer.ts";
 export {
   runYurucommuRetention,
   YurucommuRetentionError,
