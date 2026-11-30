@@ -107,7 +107,7 @@ WebSocket / SSE は現状**一切存在しない**（意図的にポーリング
 6. **DM 送信 = batch 挿入**: `src/backend/routes/dm/messages.ts:542-582`。ローカル受信者へ `inbox` 行を挿入 (:570-573)。クライアント返却 shape は `{ message, conversation_id }` (:604-614)。
 7. **conversation ID**: `src/backend/routes/dm/query-helpers.ts` の `getConversationId(baseUrl, ap1, ap2)`（2 AP-ID をソート→連結→base64url、決定的・衝突フリー）。
 8. **通知/フェデレーション flush の choke point**: post-response `waitUntil` ミドルウェア `src/backend/index.ts:571-611`（mutating 時 `enqueuePendingNotificationPushJobs`）と、queue consumer 末尾 `src/backend/lib/delivery/queue-consumer.ts`。inbox の DB トリガー (`0019_notification_push_delivery.sql`) からは DO を呼べないため、この2点に emit を寄せる。
-9. **worker 組み立て**: `src/backend/index.ts` が `export default { fetch, queue }`。`/server` バレル = `src/backend/public.ts`。生成 entry は `yurumeet/scripts/build-takos-worker.ts` / `yurucommu/scripts/build-yurucommu-worker.ts` の `createEntrySource` が文字列生成。
+9. **worker 組み立て**: `src/backend/worker-entry.ts` が `export default { fetch, queue, scheduled }`。`/server` バレル = `src/backend/public.ts`。生成 entry は `yurumeet/scripts/build-takos-worker.ts` / `yurucommu/scripts/build-yurucommu-worker.ts` の `createEntrySource` が文字列生成。
 10. **deploy 現状**: `wrangler.jsonc` / `main.tf` に DO binding も migrations も無い（`CallSignalingDurableObject` すら未配線）。両プロダクトは Cloudflare Queues 利用 = **Workers Paid 前提**なので SQLite-backed DO 追加でプラン制約は増えない。
 11. **クライアント state**: yurumeet は 100% SolidJS signal/store。yurucommu は横断バッジに jotai atom + ページローカルに Solid signal。両者とも `@takosjp/yurucommu-api` を共有。
 

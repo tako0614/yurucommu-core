@@ -15,8 +15,7 @@ export {
   type YurucommuRetentionResult,
   type YurucommuRetentionStep,
 } from "./retention.ts";
-export { default } from "./index.ts";
-export { default as app } from "./index.ts";
+export { default, default as app } from "./worker-entry.ts";
 export { type Database, getDb, getDbSQLite } from "../db/index.ts";
 export {
   wrapCloudflareBindings,
