@@ -94,6 +94,12 @@ export type DeliveryNotificationPushMessageV1 = DeliveryAutoDlqStateV1 & {
   scheduledAt: string; // ISO8601 UTC
 };
 
+export type NotificationPushAttemptResult = {
+  retryIds: string[];
+  retryAfterSeconds: number;
+  error: string | null;
+};
+
 export type DeliveryQueueMessageV1 =
   | DeliveryFanoutFollowersMessageV1
   | DeliveryFanoutCommunityMessageV1
