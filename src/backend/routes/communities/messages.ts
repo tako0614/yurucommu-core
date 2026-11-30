@@ -54,8 +54,8 @@ import {
   prepareObjectsDeleteCascade,
   purgeMediaBlobs,
 } from "../posts/delete-cascade.ts";
+import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {
-  batchLoadActorInfo,
   communityWhere,
   fetchCommunityId,
   managerRoles,
