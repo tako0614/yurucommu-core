@@ -3,7 +3,7 @@
   "version": "4.3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tako0614/yurucommu-core",
+    "url": "https://github.com/takos-inc/yurucommu-core",
     "directory": "packages/api"
   },
   "description": "Typed client SDK and public API contract for yurucommu-server clients.",

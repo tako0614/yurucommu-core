@@ -12,11 +12,11 @@ const versions = { nodeVersion: "v24.0.0", npmVersion: "11.5.1", commit, tag };
 const trusted = {
   GITHUB_ACTIONS: "true",
   GITHUB_EVENT_NAME: "workflow_dispatch",
-  GITHUB_REPOSITORY: "tako0614/yurucommu-core",
+  GITHUB_REPOSITORY: "takos-inc/yurucommu-core",
   GITHUB_SERVER_URL: "https://github.com",
   GITHUB_REF: "refs/heads/main",
   GITHUB_WORKFLOW_REF:
-    "tako0614/yurucommu-core/.github/workflows/npm-package-release.yml@refs/heads/main",
+    "takos-inc/yurucommu-core/.github/workflows/npm-package-release.yml@refs/heads/main",
   GITHUB_JOB: "publish",
   RUNNER_ENVIRONMENT: "github-hosted",
   YURUCOMMU_NPM_RELEASE_ENVIRONMENT: "npm-release",

@@ -1,4 +1,4 @@
-const EXPECTED_REPOSITORY = "tako0614/yurucommu-core";
+const EXPECTED_REPOSITORY = "takos-inc/yurucommu-core";
 const EXPECTED_WORKFLOW = ".github/workflows/npm-package-release.yml";
 const EXPECTED_ENVIRONMENT = "npm-release";
 

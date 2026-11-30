@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'tako0614/yurucommu-core'
+    if: github.ref == 'refs/heads/main' && github.repository == 'takos-inc/yurucommu-core'
     runs-on: ubuntu-24.04
     environment: npm-release
     timeout-minutes: 60

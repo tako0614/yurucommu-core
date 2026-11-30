@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-const EXPECTED_REPOSITORY_URL = "https://github.com/tako0614/yurucommu-core";
+const EXPECTED_REPOSITORY_URL = "https://github.com/takos-inc/yurucommu-core";
 
 export function assertPackageRepository(manifest, expectedPackageName) {
   if (manifest?.name !== expectedPackageName) {
