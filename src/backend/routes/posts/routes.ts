@@ -39,7 +39,7 @@ import {
 import {
   prepareObjectDeleteCascade,
   purgeMediaBlobDeletionJobs,
-} from "./delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import {
   checkCommunityPostPermission,
   deriveContentTags,

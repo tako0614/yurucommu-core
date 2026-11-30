@@ -35,7 +35,7 @@ import {
   storyViews,
   storyVotes,
 } from "../../../db/index.ts";
-import { deleteObjectCascade } from "../../routes/posts/delete-cascade.ts";
+import { deleteObjectCascade } from "../../lib/object-delete-cascade.ts";
 import postsRoutes from "../../routes/posts/routes.ts";
 import { handleDelete } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
 import type { ActivityContext } from "../../routes/activitypub/inbox-types.ts";

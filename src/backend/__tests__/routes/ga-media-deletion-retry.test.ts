@@ -19,7 +19,7 @@ import {
   drainMediaBlobDeletionJobs,
   prepareObjectDeleteCascade,
   purgeMediaBlobDeletionJobs,
-} from "../../routes/posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import postsRoutes from "../../routes/posts/routes.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";

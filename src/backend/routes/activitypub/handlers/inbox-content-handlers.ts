@@ -65,7 +65,7 @@ import {
 import {
   deleteObjectCascade,
   purgeMediaBlobs,
-} from "../../posts/delete-cascade.ts";
+} from "../../../lib/object-delete-cascade.ts";
 import {
   boundInboundContent,
   boundInboundNoteAttachmentsJson,

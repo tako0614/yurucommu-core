@@ -33,7 +33,7 @@ import {
   deleteObjectCascade,
   purgeMediaBlobs,
   reapReplacedMediaUrl,
-} from "../../routes/posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import { cleanupExpiredStories } from "../../routes/stories/query-helpers.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 

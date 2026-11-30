@@ -15,8 +15,8 @@
  */
 
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
-import type { D1Statement, Database } from "../../../db/index.ts";
-import type { ObjectStore } from "../../runtime/types.ts";
+import type { D1Statement, Database } from "../../db/index.ts";
+import type { ObjectStore } from "../runtime/types.ts";
 import {
   activities,
   announces,
@@ -32,16 +32,16 @@ import {
   storyShares,
   storyViews,
   storyVotes,
-} from "../../../db/index.ts";
+} from "../../db/index.ts";
 import {
   activityProjectionDeleteStatements,
   type ActivityProjectionDeleteOptions,
-} from "../../lib/activity-delete-cascade.ts";
+} from "./activity-delete-cascade.ts";
 import {
   claimedMediaDeletionKeys,
   mediaDeletionIntentForKey,
-} from "../../lib/media-deletion-claims.ts";
-import { chunkForInClause, D1_IN_CHUNK } from "../../lib/chunk.ts";
+} from "./media-deletion-claims.ts";
+import { chunkForInClause, D1_IN_CHUNK } from "./chunk.ts";
 
 type CascadeObject = {
   apId: string;

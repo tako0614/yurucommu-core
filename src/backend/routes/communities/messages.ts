@@ -53,7 +53,7 @@ import {
 import {
   prepareObjectsDeleteCascade,
   purgeMediaBlobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {
   communityWhere,

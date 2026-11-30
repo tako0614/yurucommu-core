@@ -35,7 +35,7 @@ import type { ObjectStore } from "../../runtime/types.ts";
 import dmRoutes from "../../routes/dm/conversations.ts";
 import dmMessages from "../../routes/dm/messages.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
-import { prepareObjectsDeleteCascade } from "../../routes/posts/delete-cascade.ts";
+import { prepareObjectsDeleteCascade } from "../../lib/object-delete-cascade.ts";
 import { guardActorWrites } from "../../lib/account-deletion-admission.ts";
 import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
 import activityPubOutbox from "../../routes/activitypub/outbox.ts";

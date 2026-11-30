@@ -18,7 +18,7 @@ import {
 import { activityDeleteCascadeStatements } from "../../lib/activity-delete-cascade.ts";
 import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
 import inboxRoutes from "../../routes/activitypub/inbox.ts";
-import { deleteObjectCascade } from "../../routes/posts/delete-cascade.ts";
+import { deleteObjectCascade } from "../../lib/object-delete-cascade.ts";
 import type { Env, Variables } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
