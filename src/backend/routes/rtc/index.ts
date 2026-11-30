@@ -23,7 +23,7 @@ import { verifyHttpSignature } from "../../lib/ap-verify.ts";
 import {
   isActorMismatch,
   signingActorFromKeyId,
-} from "../activitypub/inbox.ts";
+} from "../../lib/activitypub-actor-identity.ts";
 import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 import { personalActorIsBlockedBy } from "../../lib/personal-actor-moderation.ts";
 import {

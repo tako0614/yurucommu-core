@@ -44,3 +44,29 @@ export function isSameActivityPubActor(
     normalizedLeft === normalizedRight
   );
 }
+
+/**
+ * Extract the actor URL from a keyId (strips the fragment, e.g. "#main-key").
+ */
+export function signingActorFromKeyId(
+  keyId: string | undefined,
+): string | undefined {
+  if (!keyId) return undefined;
+  return keyId.includes("#") ? keyId.split("#")[0] : keyId;
+}
+
+/**
+ * Check whether the verified HTTP-signature key owner differs from the
+ * claimed actor. Actor-scoped operations require this identity binding.
+ *
+ * Two actors on the same server can hold distinct signing keys. Accepting
+ * one actor's key for another actor requires independent verification of
+ * the forwarded object's integrity, which inbox and RTC ingress do not do.
+ */
+export function isActorMismatch(
+  signingActorUrl: string | undefined,
+  actor: string,
+): boolean {
+  if (!signingActorUrl) return true;
+  return !isSameActivityPubActor(signingActorUrl, actor);
+}
