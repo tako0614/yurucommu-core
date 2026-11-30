@@ -71,11 +71,11 @@ import type {
   DeliveryDlqMessageV1,
   DeliveryQueueMessageV1,
 } from "./lib/delivery/types.ts";
+import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
 import {
-  enqueuePendingDeliveryEndpointJobs,
   handleDeliveryDlqBatch,
   handleDeliveryQueueBatch,
-} from "./lib/delivery/queue.ts";
+} from "./lib/delivery/queue-consumer.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
 import { enqueuePendingNotificationPushJobs } from "./lib/notification-push.ts";

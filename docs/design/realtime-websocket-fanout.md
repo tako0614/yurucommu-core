@@ -106,7 +106,7 @@ WebSocket / SSE は現状**一切存在しない**（意図的にポーリング
 5. **未読カウントの権威クエリが既存**: `src/backend/lib/unread-counts.ts` の `yurumeUnreadCounts(db, apId)` → `{ total, dm, community }`（push バッジと共有、indexed）。
 6. **DM 送信 = batch 挿入**: `src/backend/routes/dm/messages.ts:542-582`。ローカル受信者へ `inbox` 行を挿入 (:570-573)。クライアント返却 shape は `{ message, conversation_id }` (:604-614)。
 7. **conversation ID**: `src/backend/routes/dm/query-helpers.ts` の `getConversationId(baseUrl, ap1, ap2)`（2 AP-ID をソート→連結→base64url、決定的・衝突フリー）。
-8. **通知/フェデレーション flush の choke point**: post-response `waitUntil` ミドルウェア `src/backend/index.ts:571-611`（mutating 時 `enqueuePendingNotificationPushJobs`）と、queue consumer 末尾 `src/backend/lib/delivery/queue.ts:526-533`。inbox の DB トリガー (`0019_notification_push_delivery.sql`) からは DO を呼べないため、この2点に emit を寄せる。
+8. **通知/フェデレーション flush の choke point**: post-response `waitUntil` ミドルウェア `src/backend/index.ts:571-611`（mutating 時 `enqueuePendingNotificationPushJobs`）と、queue consumer 末尾 `src/backend/lib/delivery/queue-consumer.ts`。inbox の DB トリガー (`0019_notification_push_delivery.sql`) からは DO を呼べないため、この2点に emit を寄せる。
 9. **worker 組み立て**: `src/backend/index.ts` が `export default { fetch, queue }`。`/server` バレル = `src/backend/public.ts`。生成 entry は `yurumeet/scripts/build-takos-worker.ts` / `yurucommu/scripts/build-yurucommu-worker.ts` の `createEntrySource` が文字列生成。
 10. **deploy 現状**: `wrangler.jsonc` / `main.tf` に DO binding も migrations も無い（`CallSignalingDurableObject` すら未配線）。両プロダクトは Cloudflare Queues 利用 = **Workers Paid 前提**なので SQLite-backed DO 追加でプラン制約は増えない。
 11. **クライアント state**: yurumeet は 100% SolidJS signal/store。yurucommu は横断バッジに jotai atom + ページローカルに Solid signal。両者とも `@takosjp/yurucommu-api` を共有。
@@ -225,7 +225,7 @@ hub `emit` を通し、UTF-8 境界ちょうど・1 byte 超過、stream 分割�
 | タイピング送出 | 既存 typing route | 相手 DO へ `talk.typing` |
 | 既読 | `markDMAsRead` 経路 | 相手 DO へ `talk.read` |
 | ローカル通知（like/reply/follow/story 等） | `index.ts:571-611` の post-response `waitUntil`（既に push job flush してる所） | 受信者 DO へ `notification.new` + `unread` |
-| フェデレーション受信 / community fanout | `delivery/queue.ts:526-533` の consumer 末尾 flush 点 | 受信者 DO へ `notification.new` + `unread` |
+| フェデレーション受信 / community fanout | `delivery/queue-consumer.ts` の consumer 末尾 flush 点 | 受信者 DO へ `notification.new` + `unread` |
 
 - 送信者 DO にも `talk.message` を emit → 送信者の他タブ/端末が同期。既存の楽観的更新（yurumeet の `pending`/`failed` バブル）と id dedupe マージで何度実行しても結果が同じ。
 - emit は **best-effort**（失敗は warn、リクエスト本体は成功させる）。takos `notifications/service.ts:674-686` と同じ扱い。
@@ -325,7 +325,7 @@ hub `emit` を通し、UTF-8 境界ちょうど・1 byte 超過、stream 分割�
 - 追加: `packages/api/src/lib/realtime-client.ts` + `packages/api/src/types/realtime.ts`（+ index re-export）
 - 変更: `src/backend/types.ts`（`Env.REALTIME_STREAM?`）
 - 変更: `src/backend/public.ts`（DO re-export）
-- 変更（emit フック）: `routes/dm/messages.ts`, typing route, `markDMAsRead` 経路, `index.ts:571-611`, `lib/delivery/queue.ts:526-533`
+- 変更（emit フック）: `routes/dm/messages.ts`, typing route, `markDMAsRead` 経路, `index.ts:571-611`, `lib/delivery/queue-consumer.ts`
 
 **yurumeet / yurucommu（各々）**
 - 変更: `scripts/build-*-worker.ts`（DO named export）
