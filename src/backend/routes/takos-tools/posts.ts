@@ -22,7 +22,7 @@ import {
 import {
   prepareObjectDeleteCascade,
   purgeMediaBlobDeletionJobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import {
   MAX_POST_CONTENT_LENGTH,
   normalizeVisibility,

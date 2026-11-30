@@ -32,7 +32,7 @@ import {
 import {
   prepareObjectsDeleteCascade,
   purgeMediaBlobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import type { Env, Variables } from "../../types.ts";
 import {
   activityApId,

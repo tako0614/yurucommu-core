@@ -78,7 +78,7 @@ import {
   requireActor,
   resolveActorApId,
 } from "./actors-helpers.ts";
-import { reapReplacedMediaUrl } from "./posts/delete-cascade.ts";
+import { reapReplacedMediaUrl } from "../lib/object-delete-cascade.ts";
 import { safeUrlJoin } from "../lib/activitypub-helpers.ts";
 import { isActorBlockedStrict } from "../lib/blocklist.ts";
 import { encodeFeedCursor, feedCursorWhere } from "../lib/feed-cursor.ts";

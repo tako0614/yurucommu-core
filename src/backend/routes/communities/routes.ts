@@ -37,7 +37,7 @@ import {
 import { isUniqueConstraintError } from "../../lib/parse-helpers.ts";
 import { communityRequiresMembership } from "../../lib/community-visibility.ts";
 import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
-import { reapReplacedMediaUrl } from "../posts/delete-cascade.ts";
+import { reapReplacedMediaUrl } from "../../lib/object-delete-cascade.ts";
 import { communityIconDeletionIntent } from "../../lib/media-deletion-claims.ts";
 
 /**

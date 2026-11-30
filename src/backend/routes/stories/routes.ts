@@ -16,7 +16,7 @@ import {
 import {
   deleteObjectCascade,
   purgeMediaBlobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import type { Env, Variables } from "../../types.ts";
 import type { ObjectStore } from "../../runtime/types.ts";
 import {

@@ -31,7 +31,7 @@ import { isSameActivityPubActor } from "./activitypub-actor-identity.ts";
 import {
   deleteObjectsCascade,
   purgeMediaBlobs,
-} from "../routes/posts/delete-cascade.ts";
+} from "./object-delete-cascade.ts";
 import { logger } from "./logger.ts";
 import { deleteActivitiesCascade } from "./activity-delete-cascade.ts";
 

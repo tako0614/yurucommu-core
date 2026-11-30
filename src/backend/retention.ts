@@ -6,7 +6,7 @@ import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-
 import { reapDrainedTombstones } from "./routes/actors.ts";
 import { cleanupExpiredStories } from "./routes/stories/query-helpers.ts";
 import { reapRemoteActorFetchFailures } from "./lib/activitypub-actor-cache.ts";
-import { drainMediaBlobDeletionJobs } from "./routes/posts/delete-cascade.ts";
+import { drainMediaBlobDeletionJobs } from "./lib/object-delete-cascade.ts";
 import { resumeAbandonedAccountDeletions } from "./routes/account-deletion-lifecycle.ts";
 import { drainSettledMediaUploadAttempts } from "./lib/media-upload-lifecycle.ts";
 import { claimExpiredStagedMedia } from "./lib/staged-media-retention.ts";

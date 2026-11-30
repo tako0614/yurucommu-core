@@ -46,7 +46,7 @@ import {
 import {
   deleteObjectCascade,
   purgeMediaBlobs,
-} from "../../routes/posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import { deleteActivitiesCascade } from "../../lib/activity-delete-cascade.ts";
 import { cleanupExpiredStories } from "../../routes/stories/query-helpers.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";

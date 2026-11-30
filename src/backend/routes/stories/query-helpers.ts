@@ -17,7 +17,7 @@ import {
 import {
   deleteObjectsCascade,
   purgeMediaBlobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 import { chunkForInClause } from "../../lib/chunk.ts";
 import {
   isActorBlockedStrict,

@@ -33,7 +33,7 @@ import { activityDeleteCascadeStatements } from "../../lib/activity-delete-casca
 import {
   prepareObjectsDeleteCascade,
   purgeMediaBlobs,
-} from "../posts/delete-cascade.ts";
+} from "../../lib/object-delete-cascade.ts";
 
 // Bound pending (stored conversation, sender) pairs, not messages. Historical
 // conversation IDs could collide across peers, so conversation alone is not a
