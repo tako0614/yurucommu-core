@@ -17,11 +17,8 @@ import type {
   QueryResult,
   RunResult,
 } from "./types.ts";
-import { constants as fsConstants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import {
-  assertPathChainWithinBasePath,
   isPathWithinBasePath,
   resolvePathWithinBasePath,
 } from "./node-paths.ts";
@@ -34,6 +31,15 @@ import {
   createBunStorageLeaseOwner,
   type LeaseProcessProbe,
 } from "./bun-storage-lease-owner.ts";
+import {
+  BunStorageFiles,
+  fileIdentity,
+  isFileIdentityRace,
+  isNotFoundError,
+  keyHash,
+  readFileHandleText,
+  type FileIdentity,
+} from "./bun-storage-files.ts";
 
 declare const Bun: BunRuntime;
 declare const require: (specifier: string) => unknown;
@@ -54,11 +60,6 @@ const {
   readlink,
 } = await import("fs/promises");
 
-// Generation state is deliberately kept outside the public object namespace.
-// The sibling directory name is derived from the storage directory, so a
-// legacy object literally named `.yurucommu-objects` (or any descendant) is
-// still a valid user key under the public root.
-const INTERNAL_STORE_ROOT = ".yurucommu-objects";
 const COMMIT_FILE = "commit.json";
 const GENERATION_MARKER = "generation-";
 const TEMP_MARKER = "tmp-";
@@ -66,7 +67,6 @@ const LEASE_SUFFIX = "lease";
 const READER_LEASE_MARKER = "reader-";
 const MARKER_READ_ATTEMPTS = 32;
 const OBJECT_RESOLVE_ATTEMPTS = 64;
-const OPEN_READ_FLAGS = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW;
 const GENERATION_ID_PATTERN = /^[0-9a-f-]{16,}$/u;
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
 
@@ -102,13 +102,6 @@ type LiveLeaseState = {
   reader: boolean;
 };
 
-type FileIdentity = {
-  dev: number;
-  ino: number;
-  nlink: number;
-  mode: number;
-};
-
 type BunStorageOptions = {
   syncDirectory?: typeof syncDirectory;
   /** Deterministic test seam at the lease-assertion/publication boundary. */
@@ -117,56 +110,8 @@ type BunStorageOptions = {
   leaseProcessProbe?: LeaseProcessProbe;
 };
 
-function fileIdentity(stats: FileIdentity): FileIdentity {
-  return {
-    dev: stats.dev,
-    ino: stats.ino,
-    nlink: stats.nlink,
-    mode: stats.mode,
-  };
-}
-
-function isSameFileIdentity(
-  expected: FileIdentity,
-  actual: FileIdentity,
-): boolean {
-  return (
-    expected.dev === actual.dev &&
-    expected.ino === actual.ino &&
-    // A concurrent atomic replacement may unlink the just-opened inode
-    // between lstat() and fstat(); POSIX then reports nlink=0 on the still
-    // valid descriptor.  It is safe to accept that transition because the
-    // pre-open lstat required nlink===1 and dev/ino/type still match.  Any
-    // other link count indicates a hardlink or inode substitution.
-    (expected.nlink === actual.nlink ||
-      actual.nlink === 0 ||
-      (expected.nlink === 0 && actual.nlink === 1)) &&
-    expected.mode === actual.mode
-  );
-}
-
 function isInternalStorageName(name: string): boolean {
   return name.endsWith(".meta.json");
-}
-
-function keyHash(key: string): string {
-  return createHash("sha256").update(key, "utf8").digest("hex");
-}
-
-function isNotFoundError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
-}
-
-function isFileIdentityRace(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    error.message === "BunStorage file changed while opening"
-  );
 }
 
 function yieldForFilesystem(): Promise<void> {
@@ -254,34 +199,6 @@ async function syncDirectory(directoryPath: string): Promise<void> {
   }
 }
 
-async function readFileHandleFully(handle: FileHandle): Promise<Uint8Array> {
-  const size = (await handle.stat()).size;
-  if (!Number.isSafeInteger(size) || size < 0) {
-    throw new Error("invalid filesystem object size");
-  }
-  const content = new Uint8Array(size);
-  let offset = 0;
-  while (offset < content.byteLength) {
-    const result = await handle.read(
-      content,
-      offset,
-      content.byteLength - offset,
-      null,
-    );
-    if (
-      !Number.isInteger(result.bytesRead) ||
-      result.bytesRead <= 0 ||
-      result.bytesRead > content.byteLength - offset
-    ) {
-      throw new Error(
-        `filesystem short read: expected ${content.byteLength - offset} bytes, received ${String(result.bytesRead)}`,
-      );
-    }
-    offset += result.bytesRead;
-  }
-  return content;
-}
-
 /**
  * Expose an already-open object file as a lazy body stream.
  *
@@ -347,10 +264,6 @@ function createFileBodyStream(
     },
     { highWaterMark: 0 },
   );
-}
-
-async function readFileHandleText(handle: FileHandle): Promise<string> {
-  return new TextDecoder().decode(await readFileHandleFully(handle));
 }
 
 function parseObjectMetadata(valueText: string): {
@@ -523,7 +436,7 @@ class BunPreparedStatement implements PreparedStatement {
  * than automatically reclaimed.
  */
 export class BunStorage implements ObjectStore {
-  private basePath: string;
+  private readonly files: BunStorageFiles;
   /**
    * Keep the directory-sync dependency injectable for deterministic storage
    * durability tests. Production callers use the real fsync implementation.
@@ -531,8 +444,6 @@ export class BunStorage implements ObjectStore {
   private readonly syncDirectory: typeof syncDirectory;
   private readonly beforeCommitRename?: (commitPath: string) => Promise<void>;
   private readonly leaseProcessProbe: LeaseProcessProbe;
-  private realBasePath: string | null = null;
-  private realInternalStorePath: string | null = null;
   /**
    * Generations currently being assembled by this adapter instance. A
    * concurrent writer can have renamed its body before publishing the commit
@@ -570,8 +481,10 @@ export class BunStorage implements ObjectStore {
   private readonly lastCommitRecords = new Map<string, CommitRecord>();
 
   constructor(basePath: string, options: BunStorageOptions = {}) {
-    this.basePath = basePath;
     this.syncDirectory = options.syncDirectory ?? syncDirectory;
+    this.files = new BunStorageFiles(basePath, (directoryPath) =>
+      this.syncDirectory(directoryPath),
+    );
     this.beforeCommitRename = options.beforeCommitRename;
     this.leaseProcessProbe =
       options.leaseProcessProbe ?? defaultLeaseProcessProbe;
@@ -587,38 +500,8 @@ export class BunStorage implements ObjectStore {
     return storage;
   }
 
-  private getFilePath(key: string): string {
-    return resolvePathWithinBasePath(this.getResolvedBasePath(), key);
-  }
-
-  private getMetaPath(key: string): string {
-    return resolvePathWithinBasePath(
-      this.getResolvedBasePath(),
-      `${key}.meta.json`,
-    );
-  }
-
-  private getInternalStorePath(): string {
-    const publicRoot = this.getResolvedBasePath();
-    return path.join(
-      path.dirname(publicRoot),
-      `.${path.basename(publicRoot) || "root"}${INTERNAL_STORE_ROOT}`,
-    );
-  }
-
-  private getInternalObjectPath(key: string): string {
-    return path.join(this.getInternalStorePath(), keyHash(key));
-  }
-
-  private isInternalStorePath(filePath: string): boolean {
-    return isPathWithinBasePath(
-      this.getInternalStorePath(),
-      path.resolve(filePath),
-    );
-  }
-
   private getCommitPath(key: string): string {
-    return path.join(this.getInternalObjectPath(key), COMMIT_FILE);
+    return path.join(this.files.internalObjectPath(key), COMMIT_FILE);
   }
 
   private getGenerationPath(
@@ -630,7 +513,7 @@ export class BunStorage implements ObjectStore {
       throw new Error("Invalid BunStorage generation identifier");
     }
     return path.join(
-      this.getInternalObjectPath(key),
+      this.files.internalObjectPath(key),
       `${GENERATION_MARKER}${generation}.${suffix}`,
     );
   }
@@ -744,10 +627,10 @@ export class BunStorage implements ObjectStore {
       await writeBufferFully(leaseHandle, new TextEncoder().encode(leaseOwner));
       await leaseHandle.sync();
       leaseIdentity = fileIdentity(await leaseHandle.stat());
-      await this.assertOwnedInternalFile(leasePath);
+      await this.files.assertOwnedInternalFile(leasePath);
     } catch (error) {
       if (leaseHandle) await leaseHandle.close().catch(() => undefined);
-      await this.unlinkOwnedInternalFile(leasePath);
+      await this.files.unlinkOwnedInternalFile(leasePath);
       throw error;
     }
 
@@ -764,7 +647,7 @@ export class BunStorage implements ObjectStore {
         ) {
           return false;
         }
-        const opened = await this.openOwnedInternalFile(leasePath);
+        const opened = await this.files.openOwnedInternalFile(leasePath);
         currentPathHandle = opened.handle;
         if (
           opened.identity.dev !== leaseIdentity.dev ||
@@ -788,7 +671,8 @@ export class BunStorage implements ObjectStore {
       if (released) return;
       released = true;
       try {
-        if (await ownsLease()) await this.unlinkOwnedInternalFile(leasePath);
+        if (await ownsLease())
+          await this.files.unlinkOwnedInternalFile(leasePath);
       } finally {
         await leaseHandle?.close().catch(() => undefined);
         leaseHandle = undefined;
@@ -804,14 +688,9 @@ export class BunStorage implements ObjectStore {
   }
 
   private async createReaderLease(key: string): Promise<TempLease | undefined> {
-    const objectPath = this.getInternalObjectPath(key);
+    const objectPath = this.files.internalObjectPath(key);
     try {
-      await assertPathChainWithinBasePath(
-        await this.getRealInternalStorePath(),
-        objectPath,
-        realpath,
-      );
-      await this.assertRealInternalDirectory(objectPath);
+      await this.files.requireInternalObjectDirectory(objectPath);
       return await this.createTempLease(
         objectPath,
         crypto.randomUUID(),
@@ -827,7 +706,7 @@ export class BunStorage implements ObjectStore {
     let leaseHandle: FileHandle | undefined;
     try {
       try {
-        const opened = await this.openOwnedInternalFile(leasePath);
+        const opened = await this.files.openOwnedInternalFile(leasePath);
         leaseHandle = opened.handle;
       } catch (error) {
         if (isNotFoundError(error)) return false;
@@ -876,7 +755,7 @@ export class BunStorage implements ObjectStore {
         if (readerMatch) reader = true;
         else generations.add(generationMatch![1]!);
       } else {
-        await this.unlinkOwnedInternalFile(leasePath);
+        await this.files.unlinkOwnedInternalFile(leasePath);
       }
     }
     return { generations, reader };
@@ -891,243 +770,11 @@ export class BunStorage implements ObjectStore {
     }
   }
 
-  private getResolvedBasePath(): string {
-    return path.resolve(this.basePath);
-  }
-
-  private async getRealBasePath(): Promise<string> {
-    if (this.realBasePath) return this.realBasePath;
-    try {
-      await mkdir(this.getResolvedBasePath(), { recursive: true });
-      this.realBasePath = await realpath(this.getResolvedBasePath());
-    } catch {
-      this.realBasePath = this.getResolvedBasePath();
-    }
-    return this.realBasePath;
-  }
-
-  private async getRealInternalStorePath(): Promise<string> {
-    if (this.realInternalStorePath) {
-      // Re-check the lexical root on every access. A rolling process or an
-      // operator-side repair can replace the directory with a symlink after
-      // startup; the cached realpath must not make that substitution trusted.
-      await this.assertRealInternalDirectory(this.getInternalStorePath());
-      return this.realInternalStorePath;
-    }
-    const internalRoot = this.getInternalStorePath();
-    const internalParent = path.dirname(internalRoot);
-    const realInternalParent = await realpath(internalParent);
-    // The metadata namespace is allowed outside the public root, but it must
-    // remain within the same trusted parent and may not be redirected through
-    // a symlink to an unrelated filesystem location.
-    await assertPathChainWithinBasePath(
-      realInternalParent,
-      internalRoot,
-      realpath,
-    );
-    try {
-      const rootStats = await lstat(internalRoot);
-      if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
-        throw new Error("BunStorage metadata root must be a real directory");
-      }
-    } catch (error) {
-      if (!isNotFoundError(error)) throw error;
-    }
-    await mkdir(internalRoot, { recursive: true });
-    const createdRootStats = await lstat(internalRoot);
-    if (createdRootStats.isSymbolicLink() || !createdRootStats.isDirectory()) {
-      throw new Error("BunStorage metadata root must be a real directory");
-    }
-    await this.syncDirectory(internalParent);
-    const resolvedRoot = await realpath(internalRoot);
-    if (!isPathWithinBasePath(realInternalParent, resolvedRoot)) {
-      throw new Error("BunStorage metadata path escapes its parent");
-    }
-    this.realInternalStorePath = resolvedRoot;
-    return resolvedRoot;
-  }
-
-  private async resolveExistingPath(filePath: string): Promise<string | null> {
-    try {
-      const realPath = await realpath(filePath);
-      const realBasePath = await this.getRealBasePath();
-      if (!isPathWithinBasePath(realBasePath, realPath)) {
-        throw new Error("Path escapes base directory");
-      }
-      return realPath;
-    } catch {
-      return null;
-    }
-  }
-
-  private async resolveExistingInternalPath(
-    filePath: string,
-  ): Promise<string | null> {
-    try {
-      const realPath = await realpath(filePath);
-      const realInternalRoot = await this.getRealInternalStorePath();
-      if (!isPathWithinBasePath(realInternalRoot, realPath)) {
-        throw new Error("BunStorage metadata path escapes its root");
-      }
-      return realPath;
-    } catch {
-      return null;
-    }
-  }
-
-  private async assertRealInternalDirectory(
-    directoryPath: string,
-  ): Promise<void> {
-    const directoryStats = await lstat(directoryPath);
-    if (directoryStats.isSymbolicLink() || !directoryStats.isDirectory()) {
-      throw new Error("BunStorage internal path must be a real directory");
-    }
-  }
-
-  /**
-   * Open an adapter-owned regular file without following a final symlink or
-   * accepting a hardlink to an external inode. The lstat/fstat identity check
-   * closes the realpath-to-open replacement window; callers read through the
-   * returned descriptor rather than reopening the path.
-   */
-  private async openOwnedRegularFile(
-    filePath: string,
-    rootPath: string,
-  ): Promise<{ handle: FileHandle; identity: FileIdentity }> {
-    await this.assertOwnedPathChain(rootPath, filePath);
-    const before = await lstat(filePath);
-    if (
-      before.isSymbolicLink() ||
-      !before.isFile() ||
-      // During an atomic rename/unlink, Bun can expose the just-unlinked
-      // inode as nlink=0 for one stat result. It is still safe to open only
-      // when no additional link (nlink>1) is present.
-      before.nlink < 0 ||
-      before.nlink > 1
-    ) {
-      throw new Error("BunStorage file is not an owned regular file");
-    }
-    const expected = fileIdentity(before);
-    let handle: FileHandle | undefined;
-    try {
-      handle = await open(filePath, OPEN_READ_FLAGS);
-      const after = fileIdentity(await handle.stat());
-      if (!isSameFileIdentity(expected, after)) {
-        throw new Error("BunStorage file changed while opening");
-      }
-      // Re-check the path after opening as well.  O_NOFOLLOW protects the
-      // final component, while this catches a parent-directory replacement
-      // that happened between the initial containment check and open().
-      await this.assertOwnedPathChain(rootPath, filePath, false);
-      return { handle, identity: after };
-    } catch (error) {
-      if (handle) await handle.close().catch(() => undefined);
-      throw error;
-    }
-  }
-
-  /**
-   * Internal files are adapter-owned, so every path component must be a real
-   * directory/file rather than a symlink.  realpath containment alone is not
-   * sufficient: a symlink can point to another in-root inode and still win a
-   * later path lookup, and the final lstat/open pair has a TOCTOU window.
-   */
-  private async assertOwnedPathChain(
-    rootPath: string,
-    targetPath: string,
-    includeTarget = true,
-  ): Promise<void> {
-    const root = path.resolve(rootPath);
-    const target = path.resolve(targetPath);
-    if (!isPathWithinBasePath(root, target)) {
-      throw new Error("BunStorage path escapes its owned root");
-    }
-    const relativePath = path.relative(root, target);
-    let current = root;
-    const components = relativePath ? relativePath.split(path.sep) : [];
-    if (!includeTarget) components.pop();
-    for (const component of components) {
-      current = path.join(current, component);
-      const stats = await lstat(current);
-      if (stats.isSymbolicLink()) {
-        throw new Error("BunStorage internal path contains a symlink");
-      }
-    }
-  }
-
-  private async readOwnedInternalFileText(filePath: string): Promise<string> {
-    const opened = await this.openOwnedInternalFile(filePath);
-    try {
-      return await readFileHandleText(opened.handle);
-    } finally {
-      await opened.handle.close().catch(() => undefined);
-    }
-  }
-
-  private async readOwnedInternalFileMetadata(filePath: string): Promise<{
-    contentType?: string;
-  }> {
-    return this.parseGenerationMetadata(
-      await this.readOwnedInternalFileText(filePath),
-    );
-  }
-
-  private async openOwnedInternalFile(
-    filePath: string,
-  ): Promise<{ handle: FileHandle; identity: FileIdentity }> {
-    return this.openOwnedRegularFile(
-      filePath,
-      await this.getRealInternalStorePath(),
-    );
-  }
-
-  private async assertOwnedRegularFile(
-    filePath: string,
-    rootPath: string,
-  ): Promise<FileIdentity> {
-    const opened = await this.openOwnedRegularFile(filePath, rootPath);
-    await opened.handle.close();
-    return opened.identity;
-  }
-
-  private async assertOwnedInternalFile(
-    filePath: string,
-  ): Promise<FileIdentity> {
-    return this.assertOwnedRegularFile(
-      filePath,
-      await this.getRealInternalStorePath(),
-    );
-  }
-
-  /**
-   * Remove only an owned regular file. A symlink or hardlink is left in place
-   * for recovery/security inspection rather than unlinking an unowned inode.
-   */
-  private async unlinkOwnedRegularFile(
-    filePath: string,
-    rootPath: string,
-  ): Promise<void> {
-    try {
-      await this.assertOwnedRegularFile(filePath, rootPath);
-    } catch (error) {
-      if (isNotFoundError(error)) return;
-      return;
-    }
-    await unlink(filePath).catch(() => undefined);
-  }
-
-  private async unlinkOwnedInternalFile(filePath: string): Promise<void> {
-    await this.unlinkOwnedRegularFile(
-      filePath,
-      await this.getRealInternalStorePath(),
-    );
-  }
-
   private async recoverInternalStore(): Promise<void> {
     try {
       // Validate the sibling namespace before creating or traversing it. A
       // symlink at this exact path must never redirect recovery elsewhere.
-      const resolvedRoot = await this.getRealInternalStorePath();
+      const resolvedRoot = await this.files.getRealInternalStorePath();
       const objectEntries = await readdir(resolvedRoot, {
         withFileTypes: true,
       });
@@ -1136,9 +783,8 @@ export class BunStorage implements ObjectStore {
           continue;
         }
         const objectPath = path.join(resolvedRoot, objectEntry.name);
-        await this.assertRealInternalDirectory(objectPath);
         const resolvedObjectPath =
-          await this.resolveExistingInternalPath(objectPath);
+          await this.files.resolveExistingInternalDirectory(objectPath);
         if (!resolvedObjectPath) continue;
         const files = await readdir(resolvedObjectPath, {
           withFileTypes: true,
@@ -1154,7 +800,7 @@ export class BunStorage implements ObjectStore {
           const markerStats = await lstat(markerPath).catch(() => null);
           if (markerStats && markerStats.isFile() && markerStats.nlink === 1) {
             const record = JSON.parse(
-              await this.readOwnedInternalFileText(markerPath),
+              await this.files.readOwnedInternalFileText(markerPath),
             ) as Partial<CommitRecord>;
             if (
               record.version === 1 &&
@@ -1179,7 +825,7 @@ export class BunStorage implements ObjectStore {
                 `${GENERATION_MARKER}${record.generation}.meta.json`,
               );
               try {
-                const body = await this.openOwnedInternalFile(bodyPath);
+                const body = await this.files.openOwnedInternalFile(bodyPath);
                 await body.handle.close();
                 // Parse metadata during recovery so a partially-written or
                 // corrupt sidecar cannot be retained as a live generation.
@@ -1208,7 +854,7 @@ export class BunStorage implements ObjectStore {
             ) {
               continue;
             }
-            await this.unlinkOwnedInternalFile(
+            await this.files.unlinkOwnedInternalFile(
               path.join(resolvedObjectPath, entry.name),
             );
             continue;
@@ -1223,7 +869,7 @@ export class BunStorage implements ObjectStore {
             ) {
               continue;
             }
-            await this.unlinkOwnedInternalFile(
+            await this.files.unlinkOwnedInternalFile(
               path.join(resolvedObjectPath, entry.name),
             );
             continue;
@@ -1247,7 +893,7 @@ export class BunStorage implements ObjectStore {
             ) {
               continue;
             }
-            await this.unlinkOwnedInternalFile(
+            await this.files.unlinkOwnedInternalFile(
               path.join(resolvedObjectPath, entry.name),
             );
           }
@@ -1276,7 +922,7 @@ export class BunStorage implements ObjectStore {
         // Validate every existing path component before opening the marker.
         // This distinguishes a missing marker (normal legacy fallback) from a
         // symlinked internal namespace that escapes its sibling root.
-        const opened = await this.openOwnedInternalFile(markerPath);
+        const opened = await this.files.openOwnedInternalFile(markerPath);
         markerHandle = opened.handle;
         markerObserved = true;
         // Read through an open descriptor. Resolving the path and then asking
@@ -1352,7 +998,9 @@ export class BunStorage implements ObjectStore {
   private async readGenerationMetadata(metaPath: string): Promise<{
     contentType?: string;
   }> {
-    return this.readOwnedInternalFileMetadata(metaPath);
+    return this.parseGenerationMetadata(
+      await this.files.readOwnedInternalFileText(metaPath),
+    );
   }
 
   private parseGenerationMetadata(valueText: string): {
@@ -1436,9 +1084,9 @@ export class BunStorage implements ObjectStore {
               "meta.json",
             );
             const resolvedFilePath =
-              await this.resolveExistingInternalPath(filePath);
+              await this.files.resolveExistingInternalPath(filePath);
             const resolvedMetaPath =
-              await this.resolveExistingInternalPath(metaPath);
+              await this.files.resolveExistingInternalPath(metaPath);
             if (!resolvedFilePath || !resolvedMetaPath) {
               await releaseAttempt();
               await yieldForFilesystem();
@@ -1452,9 +1100,11 @@ export class BunStorage implements ObjectStore {
               // reread/retry against the winning generation.  The owned-open
               // helper rejects hardlinks/symlinks and reads through the FD,
               // closing both the identity and path-swap windows.
-              bodyHandle = (await this.openOwnedInternalFile(filePath)).handle;
-              metadataHandle = (await this.openOwnedInternalFile(metaPath))
+              bodyHandle = (await this.files.openOwnedInternalFile(filePath))
                 .handle;
+              metadataHandle = (
+                await this.files.openOwnedInternalFile(metaPath)
+              ).handle;
               const metadata =
                 await this.readGenerationMetadataHandle(metadataHandle);
               await metadataHandle.close();
@@ -1474,8 +1124,8 @@ export class BunStorage implements ObjectStore {
               };
             }
 
-            const openedBody = await this.openOwnedInternalFile(filePath);
-            const openedMeta = await this.openOwnedInternalFile(metaPath);
+            const openedBody = await this.files.openOwnedInternalFile(filePath);
+            const openedMeta = await this.files.openOwnedInternalFile(metaPath);
             await openedBody.handle.close();
             await openedMeta.handle.close();
             const metadata =
@@ -1502,9 +1152,11 @@ export class BunStorage implements ObjectStore {
         // present. A genuinely marker-less legacy object still falls through
         // after the bounded resolve attempts.
         if (withLease) {
-          const internalObjectPath = this.getInternalObjectPath(key);
+          const internalObjectPath = this.files.internalObjectPath(key);
           if (
-            (await this.resolveExistingInternalPath(internalObjectPath)) &&
+            (await this.files.resolveExistingInternalPath(
+              internalObjectPath,
+            )) &&
             attempt + 1 < OBJECT_RESOLVE_ATTEMPTS
           ) {
             await yieldForFilesystem();
@@ -1514,8 +1166,9 @@ export class BunStorage implements ObjectStore {
 
         // Objects written by older BunStorage versions use the body + metadata
         // sidecar layout. Keep those reads working until the object is rewritten.
-        const filePath = this.getFilePath(key);
-        const resolvedFilePath = await this.resolveExistingPath(filePath);
+        const filePath = this.files.legacyBodyPath(key);
+        const resolvedFilePath =
+          await this.files.resolveExistingLegacyPath(filePath);
         if (!resolvedFilePath) return null;
         const file = Bun.file(resolvedFilePath);
         if (!(await file.exists())) return null;
@@ -1523,20 +1176,16 @@ export class BunStorage implements ObjectStore {
           let bodyHandle: FileHandle | undefined;
           let metadataHandle: FileHandle | undefined;
           try {
-            const openedBody = await this.openOwnedRegularFile(
-              resolvedFilePath,
-              await this.getRealBasePath(),
-            );
+            const openedBody =
+              await this.files.openOwnedLegacyFile(resolvedFilePath);
             bodyHandle = openedBody.handle;
-            const resolvedMetaPath = await this.resolveExistingPath(
-              this.getMetaPath(key),
+            const resolvedMetaPath = await this.files.resolveExistingLegacyPath(
+              this.files.legacyMetadataPath(key),
             );
             let metadata: ResolvedObject["metadata"] = {};
             if (resolvedMetaPath) {
-              const openedMeta = await this.openOwnedRegularFile(
-                resolvedMetaPath,
-                await this.getRealBasePath(),
-              );
+              const openedMeta =
+                await this.files.openOwnedLegacyFile(resolvedMetaPath);
               metadataHandle = openedMeta.handle;
               metadata = this.parseGenerationMetadata(
                 await readFileHandleText(metadataHandle),
@@ -1568,8 +1217,8 @@ export class BunStorage implements ObjectStore {
             throw error;
           }
         }
-        const resolvedMetaPath = await this.resolveExistingPath(
-          this.getMetaPath(key),
+        const resolvedMetaPath = await this.files.resolveExistingLegacyPath(
+          this.files.legacyMetadataPath(key),
         );
         const metadata = resolvedMetaPath
           ? await readMetadata(resolvedMetaPath)
@@ -1587,15 +1236,8 @@ export class BunStorage implements ObjectStore {
     key: string,
     record: CommitState,
   ): Promise<void> {
-    const objectPath = this.getInternalObjectPath(key);
-    await assertPathChainWithinBasePath(
-      await this.getRealInternalStorePath(),
-      objectPath,
-      realpath,
-    );
-    await mkdir(objectPath, { recursive: true });
-    await this.assertRealInternalDirectory(objectPath);
-    await this.syncDirectory(path.dirname(objectPath));
+    const objectPath = this.files.internalObjectPath(key);
+    await this.files.prepareInternalObjectDirectory(objectPath);
     const markerPath = this.getCommitPath(key);
     const markerGeneration = crypto.randomUUID();
     const markerTempPath = path.join(
@@ -1632,7 +1274,8 @@ export class BunStorage implements ObjectStore {
       await this.syncDirectory(objectPath);
     } finally {
       if (markerHandle) await markerHandle.close().catch(() => undefined);
-      if (markerTempCreated) await this.unlinkOwnedInternalFile(markerTempPath);
+      if (markerTempCreated)
+        await this.files.unlinkOwnedInternalFile(markerTempPath);
       await releaseLease();
     }
   }
@@ -1648,7 +1291,7 @@ export class BunStorage implements ObjectStore {
         // leaving one orphan is safer than deleting a newly-current pair.
         if (!(await this.canReclaimGeneration(key, generation))) break;
         const filePath = this.getGenerationPath(key, generation, suffix);
-        await this.unlinkOwnedInternalFile(filePath);
+        await this.files.unlinkOwnedInternalFile(filePath);
       }
     }
     await this.reclaimUnreferencedGenerations(key);
@@ -1676,7 +1319,7 @@ export class BunStorage implements ObjectStore {
       return false;
     }
 
-    const objectPath = this.getInternalObjectPath(key);
+    const objectPath = this.files.internalObjectPath(key);
     const generationLeasePath = path.join(
       objectPath,
       `${TEMP_MARKER}${generation}.${LEASE_SUFFIX}`,
@@ -1719,9 +1362,9 @@ export class BunStorage implements ObjectStore {
     }
     const retainedGeneration =
       current?.state === "committed" ? current.generation : null;
-    const objectPath = this.getInternalObjectPath(key);
+    const objectPath = this.files.internalObjectPath(key);
     const resolvedObjectPath =
-      await this.resolveExistingInternalPath(objectPath);
+      await this.files.resolveExistingInternalPath(objectPath);
     if (!resolvedObjectPath) return;
     let entries;
     try {
@@ -1759,7 +1402,7 @@ export class BunStorage implements ObjectStore {
       // flight, so re-establish current marker + lease authority immediately
       // before every destructive unlink.
       if (!(await this.canReclaimGeneration(key, generation))) continue;
-      await this.unlinkOwnedInternalFile(
+      await this.files.unlinkOwnedInternalFile(
         path.join(resolvedObjectPath, entry.name),
       );
     }
@@ -1782,7 +1425,7 @@ export class BunStorage implements ObjectStore {
       ) {
         continue;
       }
-      await this.unlinkOwnedInternalFile(
+      await this.files.unlinkOwnedInternalFile(
         path.join(resolvedObjectPath, entry.name),
       );
     }
@@ -1802,23 +1445,12 @@ export class BunStorage implements ObjectStore {
           ? undefined
           : { contentType: options.contentType },
     });
-    const filePath = this.getFilePath(key);
+    const filePath = this.files.legacyBodyPath(key);
 
-    await assertPathChainWithinBasePath(
-      await this.getRealBasePath(),
-      filePath,
-      realpath,
-    );
+    await this.files.assertLegacyPathContained(filePath);
 
-    const internalObjectPath = this.getInternalObjectPath(key);
-    await assertPathChainWithinBasePath(
-      await this.getRealInternalStorePath(),
-      internalObjectPath,
-      realpath,
-    );
-    await mkdir(internalObjectPath, { recursive: true });
-    await this.assertRealInternalDirectory(internalObjectPath);
-    await this.syncDirectory(path.dirname(internalObjectPath));
+    const internalObjectPath = this.files.internalObjectPath(key);
+    await this.files.prepareInternalObjectDirectory(internalObjectPath);
 
     const previousCommit = await this.readCommitRecord(key);
     const previousGeneration =
@@ -1921,15 +1553,16 @@ export class BunStorage implements ObjectStore {
       if (metadataHandle) await metadataHandle.close().catch(() => undefined);
       if (commitHandle) await commitHandle.close().catch(() => undefined);
       if (!commitPublished) {
-        if (bodyTempCreated) await this.unlinkOwnedInternalFile(bodyTempPath);
+        if (bodyTempCreated)
+          await this.files.unlinkOwnedInternalFile(bodyTempPath);
         if (metadataTempCreated)
-          await this.unlinkOwnedInternalFile(metadataTempPath);
+          await this.files.unlinkOwnedInternalFile(metadataTempPath);
         if (commitTempCreated)
-          await this.unlinkOwnedInternalFile(commitTempPath);
+          await this.files.unlinkOwnedInternalFile(commitTempPath);
         if (bodyGenerationCreated)
-          await this.unlinkOwnedInternalFile(generationPath);
+          await this.files.unlinkOwnedInternalFile(generationPath);
         if (metadataGenerationCreated)
-          await this.unlinkOwnedInternalFile(generationMetaPath);
+          await this.files.unlinkOwnedInternalFile(generationMetaPath);
       }
       this.activeGenerations.delete(activeGenerationKey);
       await releaseLease?.();
@@ -1938,11 +1571,11 @@ export class BunStorage implements ObjectStore {
     // Legacy body/sidecar files are no longer needed once the generation is
     // committed. Removing them is best-effort; the marker remains the source
     // of truth even if an operator-owned filesystem refuses cleanup.
-    if (!this.isInternalStorePath(filePath)) {
+    if (!this.files.isInternalStorePath(filePath)) {
       await unlink(filePath).catch(() => undefined);
     }
-    const legacyMetaPath = this.getMetaPath(key);
-    if (!this.isInternalStorePath(legacyMetaPath)) {
+    const legacyMetaPath = this.files.legacyMetadataPath(key);
+    if (!this.files.isInternalStorePath(legacyMetaPath)) {
       await unlink(legacyMetaPath).catch(() => undefined);
     }
     await this.removeGenerationIfUnreferenced(key, previousGeneration);
@@ -1995,29 +1628,25 @@ export class BunStorage implements ObjectStore {
       let legacyMetaPath: string;
       try {
         markerPath = this.getCommitPath(k);
-        legacyPath = this.getFilePath(k);
-        legacyMetaPath = this.getMetaPath(k);
+        legacyPath = this.files.legacyBodyPath(k);
+        legacyMetaPath = this.files.legacyMetadataPath(k);
       } catch {
         // Preserve the historical delete contract: an invalid/traversal key
         // is ignored rather than becoming an observable filesystem error.
         continue;
       }
       try {
-        await assertPathChainWithinBasePath(
-          await this.getRealInternalStorePath(),
-          markerPath,
-          realpath,
-        );
+        await this.files.assertInternalPathContained(markerPath);
       } catch {
         // Do not create a tombstone through a symlinked path outside storage.
         continue;
       }
       const markerExists = await Bun.file(markerPath).exists();
       const legacyExists =
-        !this.isInternalStorePath(legacyPath) &&
+        !this.files.isInternalStorePath(legacyPath) &&
         (await Bun.file(legacyPath).exists());
       const legacyMetaExists =
-        !this.isInternalStorePath(legacyMetaPath) &&
+        !this.files.isInternalStorePath(legacyMetaPath) &&
         (await Bun.file(legacyMetaPath).exists());
       if (!markerExists && !legacyExists && !legacyMetaExists) continue;
 
@@ -2042,16 +1671,18 @@ export class BunStorage implements ObjectStore {
         generation: null,
       });
       try {
-        if (!this.isInternalStorePath(legacyPath)) {
-          const filePath = await this.resolveExistingPath(legacyPath);
+        if (!this.files.isInternalStorePath(legacyPath)) {
+          const filePath =
+            await this.files.resolveExistingLegacyPath(legacyPath);
           if (filePath) await unlink(filePath);
         }
       } catch {
         /* ignore */
       }
       try {
-        if (!this.isInternalStorePath(legacyMetaPath)) {
-          const metaPath = await this.resolveExistingPath(legacyMetaPath);
+        if (!this.files.isInternalStorePath(legacyMetaPath)) {
+          const metaPath =
+            await this.files.resolveExistingLegacyPath(legacyMetaPath);
           if (metaPath) await unlink(metaPath);
         }
       } catch {

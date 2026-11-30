@@ -282,6 +282,41 @@ test("BunStorage rejects a sibling internal root symlink even within its parent"
   }
 });
 
+test("BunStorage revalidates the cached internal root after a symlink replacement", async () => {
+  const root = await mkdtemp(
+    path.join(tmpdir(), "yurucommu-cached-internal-root-"),
+  );
+  const storagePath = path.join(root, "storage");
+  const internalRoot = internalRootFor(storagePath);
+  const movedRoot = path.join(root, "moved-internal-root");
+  const key = "retained.bin";
+
+  try {
+    const storage = await BunStorage.create(storagePath);
+    await storage.put(key, "original");
+    const markerPath = path.join(
+      internalObjectPathFor(storagePath, key),
+      "commit.json",
+    );
+    const originalMarker = await readFile(markerPath, "utf8");
+    await rename(internalRoot, movedRoot);
+    await symlinkDirectory(movedRoot, internalRoot);
+
+    expect(await storage.get(key)).toBeNull();
+    await expect(storage.put(key, "replacement")).rejects.toThrow(
+      "BunStorage internal path must be a real directory",
+    );
+    await storage.delete(key);
+    expect(await readFile(markerPath, "utf8")).toBe(originalMarker);
+
+    await rm(internalRoot);
+    await rename(movedRoot, internalRoot);
+    expect(await objectText(await storage.get(key))).toBe("original");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("BunStorage materializes the sibling root and first digest directory before publication", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "yurucommu-internal-root-"));
   const storagePath = path.join(root, "storage");
