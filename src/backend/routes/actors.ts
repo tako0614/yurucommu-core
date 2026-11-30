@@ -55,7 +55,7 @@ import {
   personalActorIsBlockedBy,
   resolveRetainedPersonalMuteTarget,
 } from "../lib/personal-actor-moderation.ts";
-import { deleteLocalAccount } from "./account-deletion-lifecycle.ts";
+import { deleteLocalAccount } from "../lib/account-deletion-lifecycle.ts";
 import { CacheTags, CacheTTL, withCache } from "../middleware/cache.ts";
 import {
   type AppContext,

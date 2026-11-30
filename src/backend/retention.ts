@@ -7,7 +7,7 @@ import { reapDrainedTombstones } from "./lib/actor-tombstones.ts";
 import { cleanupExpiredStories } from "./lib/story-retention.ts";
 import { reapRemoteActorFetchFailures } from "./lib/activitypub-actor-cache.ts";
 import { drainMediaBlobDeletionJobs } from "./lib/object-delete-cascade.ts";
-import { resumeAbandonedAccountDeletions } from "./routes/account-deletion-lifecycle.ts";
+import { resumeAbandonedAccountDeletions } from "./lib/account-deletion-lifecycle.ts";
 import { drainSettledMediaUploadAttempts } from "./lib/media-upload-lifecycle.ts";
 import { claimExpiredStagedMedia } from "./lib/staged-media-retention.ts";
 

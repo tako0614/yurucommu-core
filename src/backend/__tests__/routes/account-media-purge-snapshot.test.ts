@@ -8,7 +8,7 @@ import {
   type Database,
 } from "../../../db/index.ts";
 import type { ObjectStore } from "../../runtime/types.ts";
-import { purgeActorMediaUploads } from "../../routes/account-teardown.ts";
+import { purgeActorMediaUploads } from "../../lib/account-teardown.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const OWNER = "https://yuru.test/ap/users/media-owner";

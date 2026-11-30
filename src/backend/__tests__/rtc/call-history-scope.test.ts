@@ -17,8 +17,8 @@ import {
 } from "../../lib/rtc/call-store.ts";
 import type { CallRecord } from "../../runtime/call-hub-core.ts";
 import { isAccountDeletionWriteConflict } from "../../lib/errors.ts";
-import { teardownActor } from "../../routes/account-teardown.ts";
-import { deleteLocalAccount } from "../../routes/account-deletion-lifecycle.ts";
+import { teardownActor } from "../../lib/account-teardown.ts";
+import { deleteLocalAccount } from "../../lib/account-deletion-lifecycle.ts";
 import type { Env } from "../../types.ts";
 import { createTestDb, readMigration } from "../helpers/d1-semantics.ts";
 
