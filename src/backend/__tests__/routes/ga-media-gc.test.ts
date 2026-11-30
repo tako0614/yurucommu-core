@@ -34,7 +34,7 @@ import {
   purgeMediaBlobs,
   reapReplacedMediaUrl,
 } from "../../lib/object-delete-cascade.ts";
-import { cleanupExpiredStories } from "../../routes/stories/query-helpers.ts";
+import { cleanupExpiredStories } from "../../lib/story-retention.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";

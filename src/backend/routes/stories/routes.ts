@@ -32,7 +32,6 @@ import { checkCommunityPostPermission } from "../posts/post-helpers.ts";
 import { rateLimit, RateLimitConfigs } from "../../middleware/rate-limit.ts";
 import {
   buildAuthor,
-  cleanupExpiredStories,
   fetchActorCache,
   fetchBatchVotes,
   type StoryAuthor,
@@ -40,6 +39,7 @@ import {
   transformStoryData,
   validateOverlays,
 } from "./query-helpers.ts";
+import { cleanupExpiredStories } from "../../lib/story-retention.ts";
 import {
   enqueueFanoutToCommunity,
   enqueueFanoutToFollowers,

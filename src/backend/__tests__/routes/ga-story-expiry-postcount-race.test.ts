@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import type { Database } from "../../../db/index.ts";
 import { actors, objects } from "../../../db/index.ts";
-import { cleanupExpiredStories } from "../../routes/stories/query-helpers.ts";
+import { cleanupExpiredStories } from "../../lib/story-retention.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 // ---------------------------------------------------------------------------
