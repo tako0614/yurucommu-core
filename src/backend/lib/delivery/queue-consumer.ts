@@ -9,13 +9,13 @@ import {
   isDeliveryQueueMessageV1,
 } from "./types.ts";
 import {
-  Bulkhead,
   buildReconcileJobMessage,
   DELIVERY_RECONCILE_DELAY_SECONDS,
   MAX_RECONCILE_ATTEMPTS,
   nowIso,
   sendQueueMessageRequired,
 } from "./queue.ts";
+import { Bulkhead } from "./bulkhead.ts";
 import { logger } from "../logger.ts";
 import { emitMetric } from "./metrics.ts";
 import { continueEndpointRecovery } from "./endpoint-recovery.ts";

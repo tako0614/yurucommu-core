@@ -5,6 +5,7 @@
 
 import type { IQueueMessage } from "../../runtime/queue.ts";
 import type { Env } from "../../types.ts";
+import type { Bulkhead } from "./bulkhead.ts";
 import type { Database } from "../../../db/index.ts";
 import {
   and,
@@ -58,7 +59,6 @@ import {
   MAX_RECONCILE_ATTEMPTS,
 } from "./endpoint-jobs.ts";
 import {
-  type Bulkhead,
   enqueueResolveForEndpointActors,
   type QueueEnv,
   requireQueue,
