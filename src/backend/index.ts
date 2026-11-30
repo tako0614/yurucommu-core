@@ -50,10 +50,7 @@ import { logger } from "./lib/logger.ts";
 const log = logger.child({ component: "backend.index" });
 let lastOutboxRecoverySweep = 0;
 import type { R2Bucket } from "@cloudflare/workers-types";
-import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
-import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
-import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
-import { enqueuePendingNotificationPushJobs } from "./lib/notification-push.ts";
+import { runOutboxSweep } from "./runtime/outbox-sweep.ts";
 
 type OutboxSweepState = {
   rerun: boolean;
@@ -61,28 +58,6 @@ type OutboxSweepState = {
 };
 
 const outboxSweeps = new WeakMap<object, OutboxSweepState>();
-
-async function runOutboxSweep(env: Env): Promise<void> {
-  try {
-    await enqueuePendingDeliveryFanoutJobs(env);
-    await enqueuePendingDeliveryEndpointJobs(env);
-    await enqueuePendingDeliveryResolutionJobs(env);
-  } catch (error) {
-    log.error("Failed to enqueue durable federation outbox", {
-      event: "delivery.outbox.enqueue_failed",
-      error,
-    });
-  }
-  try {
-    await enqueuePendingNotificationPushJobs(env);
-  } catch (error) {
-    log.error("Failed to enqueue notification push outbox", {
-      event: "notification.push.enqueue_failed",
-      error,
-    });
-  }
-  await sweepRealtimeNotifications(env);
-}
 
 function requestOutboxSweep(env: Env): Promise<void> {
   const key = env.DB_INSTANCE;
@@ -103,7 +78,7 @@ function requestOutboxSweep(env: Env): Promise<void> {
     try {
       do {
         state.rerun = false;
-        await runOutboxSweep(env);
+        await runOutboxSweep(env, log, sweepRealtimeNotifications);
       } while (state.rerun);
     } finally {
       // Release in the same continuation that decides to stop. A separate
