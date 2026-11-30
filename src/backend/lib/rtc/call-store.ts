@@ -9,16 +9,28 @@ import { callSessions, legacyCallSessions, nowIso } from "../../../db/index.ts";
 import type {
   CallSessionSummary,
   CallDirection,
+  CallMediaKind,
   CallState,
+  SfuFocus,
 } from "../../../../packages/api/src/types/call.ts";
 import { isTerminalCallState } from "../../../../packages/api/src/types/call.ts";
-import type { CallRecord } from "../../runtime/call-hub-core.ts";
+
+interface CallSessionWriteInput {
+  callId: string;
+  peerApId: string;
+  peerSignalEndpoint?: string;
+  direction: CallDirection;
+  state: CallState;
+  media: CallMediaKind;
+  sfuFocus: SfuFocus | null;
+  connectedAt?: number;
+}
 
 /** Insert or update the durable row for a call transition. */
 export async function upsertCallSession(
   db: Database,
   localActorApId: string,
-  call: CallRecord,
+  call: CallSessionWriteInput,
 ): Promise<void> {
   const now = nowIso();
   const terminal = isTerminalCallState(call.state);
