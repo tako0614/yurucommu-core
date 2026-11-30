@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 
 import {
@@ -200,6 +201,58 @@ test("POST /archive reports the libsql rows inserted across D1-sized chunks", as
   expect(duplicate.res.status).toEqual(200);
   expect(duplicate.body).toEqual({ success: true, archived_count: 0 });
   expect(await db.select().from(notificationArchived)).toHaveLength(ids.length);
+});
+
+test("POST /archive preserves the first chunk on failure and completes the actor's archive on retry", async () => {
+  const { db } = await createTestDb();
+  const app = createApp(db, actor);
+  // Include a third chunk to check that processing stops at the failure.
+  const ownRows = Array.from({ length: 61 }, (_, index) => ({
+    actorApId: actor.ap_id,
+    activityApId: `https://example.com/activities/archive-retry-${String(index).padStart(2, "0")}`,
+  }));
+  const foreignId = "https://example.com/activities/foreign-retry";
+  await seedInbox(db, [
+    ...ownRows,
+    {
+      actorApId: "https://example.com/ap/users/bob",
+      activityApId: foreignId,
+    },
+  ]);
+  await db.run(sql`
+    CREATE TRIGGER reject_second_archive_chunk
+    BEFORE INSERT ON notification_archived
+    WHEN NEW.activity_ap_id = 'https://example.com/activities/archive-retry-31'
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated second archive chunk failure');
+    END
+  `);
+
+  const request = () =>
+    requestJson(app, "/api/notifications/archive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ids: [...ownRows.map((row) => row.activityApId), foreignId],
+      }),
+    });
+  const readMarkers = () =>
+    db
+      .select({
+        actorApId: notificationArchived.actorApId,
+        activityApId: notificationArchived.activityApId,
+      })
+      .from(notificationArchived)
+      .orderBy(notificationArchived.activityApId);
+
+  expect((await request()).res.status).toBe(500);
+  expect(await readMarkers()).toEqual(ownRows.slice(0, 30));
+
+  await db.run(sql`DROP TRIGGER reject_second_archive_chunk`);
+  const retried = await request();
+  expect(retried.res.status).toBe(200);
+  expect(retried.body).toEqual({ success: true, archived_count: 31 });
+  expect(await readMarkers()).toEqual(ownRows);
 });
 
 test("POST /archive creates markers only for the authenticated actor's retained inbox", async () => {
