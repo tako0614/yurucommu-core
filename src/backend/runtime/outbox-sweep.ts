@@ -1,7 +1,7 @@
 import type { Env } from "../types.ts";
 import type { Logger } from "../lib/logger.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "../lib/delivery/fanout-outbox.ts";
-import { enqueuePendingDeliveryEndpointJobs } from "../lib/delivery/queue.ts";
+import { enqueuePendingDeliveryEndpointJobs } from "../lib/delivery/endpoint-jobs.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "../lib/delivery/resolution-outbox.ts";
 import { enqueuePendingNotificationPushJobs } from "../lib/notification-push.ts";
 

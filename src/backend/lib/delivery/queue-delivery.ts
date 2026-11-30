@@ -58,13 +58,13 @@ import {
   DELIVERY_RECONCILE_DELAY_SECONDS,
   MAX_RECONCILE_ATTEMPTS,
 } from "./endpoint-jobs.ts";
+import { enqueueResolveForEndpointActors } from "./queue.ts";
 import {
-  enqueueResolveForEndpointActors,
   type QueueEnv,
   requireQueue,
   sendDlqMessage,
   sendQueueMessage,
-} from "./queue.ts";
+} from "./queue-transport.ts";
 
 import { beginEndpointRecovery } from "./endpoint-recovery.ts";
 import { isActorBlockedStrict } from "../blocklist.ts";

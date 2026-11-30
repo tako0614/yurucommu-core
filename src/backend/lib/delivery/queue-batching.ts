@@ -48,13 +48,13 @@ import {
   upsertDeliveryJob,
 } from "./endpoint-jobs.ts";
 import {
-  buildResolveActorMessage,
   type QueueEnv,
   requireQueue,
   sendQueueMessage,
-} from "./queue.ts";
+} from "./queue-transport.ts";
 import { logger } from "../logger.ts";
 import {
+  buildResolveActorMessage,
   claimDeliveryResolutionJob,
   completeDeliveryResolutionJob,
   deferDeliveryResolutionJob,

@@ -1,9 +1,8 @@
 /**
- * Delivery queue senders and route-facing producers.
+ * Route-facing delivery queue producers.
  */
 
 import type { Env } from "../../types.ts";
-import type { IQueueMessage, IQueueProducer } from "../../runtime/queue.ts";
 import { and, eq, sql } from "drizzle-orm";
 import {
   actorCache,
@@ -12,18 +11,13 @@ import {
   type Database,
 } from "../../../db/index.ts";
 import { isSafeRemoteUrl } from "../../federation-helpers.ts";
-import {
-  DELIVERY_QUEUE_MESSAGE_VERSION,
-  type DeliveryDlqMessageV1,
-  type DeliveryQueueMessageV1,
-} from "./types.ts";
+import { DELIVERY_QUEUE_MESSAGE_VERSION } from "./types.ts";
 import {
   computeDeliveryJobId,
   nowIso,
   safeEndpointHost,
 } from "./transformers.ts";
 import { emitMetric } from "./metrics.ts";
-import { logger } from "../logger.ts";
 import {
   buildEndpointRecoveryMessage,
   continueEndpointRecovery,
@@ -41,6 +35,13 @@ import {
   deliveryFanoutIntentFromMessage,
   enqueueDeliveryFanoutJob,
 } from "./fanout-outbox.ts";
+import {
+  deliveryQueueLog as log,
+  queueAvailable,
+  reportProducerUnavailable,
+  resetProducerUnavailableReport,
+  sendQueueMessage,
+} from "./queue-transport.ts";
 
 export {
   buildDeliverEndpointMessage,
@@ -51,104 +52,16 @@ export {
   purgeTerminalDeliveryEndpointJobs,
   upsertDeliveryJob,
 } from "./endpoint-jobs.ts";
+export {
+  requireQueue,
+  sendDlqMessage,
+  sendQueueMessage,
+  sendQueueMessageRequired,
+  type QueueEnv,
+} from "./queue-transport.ts";
 export { Bulkhead } from "./bulkhead.ts";
 export { nowIso } from "./transformers.ts";
 export { buildResolveActorMessage } from "./resolution-outbox.ts";
-
-const log = logger.child({ component: "delivery.queue" });
-
-// Without DELIVERY_QUEUE/DELIVERY_DLQ bindings, enqueued activities persist in
-// the DB but never federate. That used to be a silent no-op; surface it as a
-// structured error/metric on first occurrence so it is observable. Reset only
-// once a successful enqueue happens again (so a later misconfiguration re-fires).
-let producerUnavailableReported = false;
-
-function reportProducerUnavailable(op: string): void {
-  if (producerUnavailableReported) return;
-  producerUnavailableReported = true;
-  log.error("Delivery queue producer unavailable; activity will not federate", {
-    event: "delivery.queue.producer_unavailable",
-    op,
-  });
-  emitMetric("delivery.queue.producer_unavailable", 1, { op });
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-export type QueueEnv = Env & {
-  DELIVERY_QUEUE: IQueueProducer<DeliveryQueueMessageV1>;
-  DELIVERY_DLQ: IQueueProducer<DeliveryDlqMessageV1>;
-};
-
-function queueAvailable(env: Env): env is QueueEnv {
-  return Boolean(env.DELIVERY_QUEUE) && Boolean(env.DELIVERY_DLQ);
-}
-
-export function requireQueue(
-  env: Env,
-  label: string,
-  message: IQueueMessage<DeliveryQueueMessageV1>,
-): env is QueueEnv {
-  if (queueAvailable(env)) return true;
-  log.warn("Missing DELIVERY_QUEUE/DELIVERY_DLQ bindings; dropping job", {
-    event: "delivery.queue.bindings_missing",
-    label,
-  });
-  message.ack();
-  return false;
-}
-
-// ---------------------------------------------------------------------------
-// Queue message builders & senders
-// ---------------------------------------------------------------------------
-
-export async function sendQueueMessage(
-  env: Env,
-  body: DeliveryQueueMessageV1,
-  delaySeconds?: number,
-): Promise<void> {
-  if (!queueAvailable(env)) {
-    reportProducerUnavailable("sendQueueMessage");
-    return;
-  }
-  producerUnavailableReported = false;
-  await env.DELIVERY_QUEUE.send(
-    body,
-    delaySeconds ? { delaySeconds } : undefined,
-  );
-}
-
-/**
- * DLQ recovery cannot use the ordinary best-effort producer contract: a
- * missing binding must keep the DLQ message retryable rather than look like a
- * successful redrive and get ACKed. Runtime send failures already throw; make
- * binding drift do the same while preserving the shared alert/metric.
- */
-export async function sendQueueMessageRequired(
-  env: Env,
-  body: DeliveryQueueMessageV1,
-  delaySeconds?: number,
-): Promise<void> {
-  if (!queueAvailable(env)) {
-    reportProducerUnavailable("sendQueueMessageRequired");
-    throw new Error("DELIVERY_QUEUE and DELIVERY_DLQ bindings are required");
-  }
-  await sendQueueMessage(env, body, delaySeconds);
-}
-
-export async function sendDlqMessage(
-  env: Env,
-  payload: DeliveryDlqMessageV1,
-): Promise<void> {
-  if (!queueAvailable(env)) {
-    reportProducerUnavailable("sendDlqMessage");
-    throw new Error("DELIVERY_QUEUE and DELIVERY_DLQ bindings are required");
-  }
-  producerUnavailableReported = false;
-  await env.DELIVERY_DLQ.send(payload);
-}
 
 export async function enqueueResolveForEndpointActors(
   db: Database,
@@ -292,7 +205,7 @@ export async function enqueueFanoutToFollowers(
       deliveryFanoutIntentFromMessage(body),
     );
     if (!queue) reportProducerUnavailable("enqueueFanoutToFollowers");
-    else producerUnavailableReported = false;
+    else resetProducerUnavailableReport();
     return;
   }
   await sendQueueMessage(env, body);
@@ -334,7 +247,7 @@ export async function enqueueDeliveryToActor(
       { activityId, recipientActorApId },
     ]);
     if (!queue) reportProducerUnavailable("enqueueDeliveryToActor");
-    else producerUnavailableReported = false;
+    else resetProducerUnavailableReport();
     return;
   }
 
@@ -396,7 +309,7 @@ export async function enqueueDeliveriesToActor(
       "DELIVERY_QUEUE and DELIVERY_DLQ bindings are required for batched delivery",
     );
   }
-  producerUnavailableReported = false;
+  resetProducerUnavailableReport();
 
   if (db) {
     await enqueueDeliveryResolutionJobs(db, env.DELIVERY_QUEUE, intents);
@@ -441,7 +354,7 @@ export async function enqueueFanoutToCommunity(
       deliveryFanoutIntentFromMessage(body),
     );
     if (!queue) reportProducerUnavailable("enqueueFanoutToCommunity");
-    else producerUnavailableReported = false;
+    else resetProducerUnavailableReport();
     return;
   }
   await sendQueueMessage(env, body);
