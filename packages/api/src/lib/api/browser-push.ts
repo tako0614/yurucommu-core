@@ -6,6 +6,14 @@ import {
   registerNotificationPusher,
   unregisterNotificationPusher,
 } from "./notifications.ts";
+import {
+  clearBrowserPushBinding,
+  clearBrowserPushBindingForIdentity,
+  readBrowserPushBinding,
+  storeBrowserPushBinding,
+  subscriptionMatchesConfig,
+  type StoredBrowserPushBinding,
+} from "./browser-push-binding.ts";
 
 /**
  * Browser / home-screen web app notifications through standard Web Push.
@@ -550,127 +558,6 @@ async function registerAndBind(
     await unregisterQuietly(config, previous.endpoint);
   }
   return registration;
-}
-
-type StoredBrowserPushBinding = {
-  readonly endpoint: string;
-  readonly serverOrigin: string;
-  readonly vapidPublicKey: string;
-  /** Absent on bindings written before Web Push moved into the instance. */
-  readonly kind?: "webpush";
-  /** p256dh: the server-side pushkey of a `webpush` registration. */
-  readonly pushkey?: string;
-};
-
-function browserPushBindingKey(
-  identity: Pick<BrowserNotificationPushConfig, "product" | "appId">,
-): string {
-  return `yurucommu.browser-push.v1.${identity.product}.${identity.appId}`;
-}
-
-function readBrowserPushBinding(
-  config: NormalizedBrowserPushConfig,
-  runtime: BrowserNotificationPushRuntime,
-): StoredBrowserPushBinding | null {
-  try {
-    const value = runtime.storage?.getItem(browserPushBindingKey(config));
-    if (!value || value.length > 4096) return null;
-    const parsed = JSON.parse(value) as Partial<StoredBrowserPushBinding>;
-    if (
-      typeof parsed.endpoint !== "string" ||
-      typeof parsed.serverOrigin !== "string" ||
-      typeof parsed.vapidPublicKey !== "string"
-    ) {
-      return null;
-    }
-    return {
-      endpoint: parsed.endpoint,
-      serverOrigin: parsed.serverOrigin,
-      vapidPublicKey: parsed.vapidPublicKey,
-      ...(parsed.kind === "webpush" && typeof parsed.pushkey === "string"
-        ? { kind: "webpush" as const, pushkey: parsed.pushkey }
-        : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function storeBrowserPushBinding(
-  config: NormalizedBrowserPushConfig,
-  subscription: BrowserPushSubscriptionLike,
-  pushkey: string,
-  runtime: BrowserNotificationPushRuntime,
-): void {
-  try {
-    runtime.storage?.setItem(
-      browserPushBindingKey(config),
-      JSON.stringify({
-        endpoint: subscription.endpoint,
-        serverOrigin: config.serverOrigin,
-        vapidPublicKey: config.vapidPublicKey,
-        kind: "webpush",
-        pushkey,
-      } satisfies StoredBrowserPushBinding),
-    );
-  } catch {
-    // Storage can be disabled independently of Push. The subscription's own
-    // applicationServerKey still protects key rotation in that case.
-  }
-}
-
-function clearBrowserPushBinding(
-  config: NormalizedBrowserPushConfig,
-  runtime: BrowserNotificationPushRuntime,
-): void {
-  clearBrowserPushBindingForIdentity(config, runtime);
-}
-
-function clearBrowserPushBindingForIdentity(
-  identity: Pick<BrowserNotificationPushConfig, "product" | "appId">,
-  runtime: BrowserNotificationPushRuntime,
-): void {
-  try {
-    runtime.storage?.removeItem(browserPushBindingKey(identity));
-  } catch {
-    // Best-effort metadata cleanup; the Push endpoint itself is authoritative.
-  }
-}
-
-function subscriptionMatchesConfig(
-  config: NormalizedBrowserPushConfig,
-  subscription: BrowserPushSubscriptionLike,
-  runtime: BrowserNotificationPushRuntime,
-): boolean {
-  const binding = readBrowserPushBinding(config, runtime);
-  if (
-    binding &&
-    (binding.endpoint !== subscription.endpoint ||
-      binding.serverOrigin !== config.serverOrigin ||
-      binding.vapidPublicKey !== config.vapidPublicKey)
-  ) {
-    return false;
-  }
-
-  const existingKey = subscription.options?.applicationServerKey;
-  if (!existingKey) return binding !== null;
-  return equalBufferSources(existingKey, config.applicationServerKey);
-}
-
-function equalBufferSources(left: BufferSource, right: BufferSource): boolean {
-  const leftBytes = bufferSourceBytes(left);
-  const rightBytes = bufferSourceBytes(right);
-  if (leftBytes.byteLength !== rightBytes.byteLength) return false;
-  for (let index = 0; index < leftBytes.byteLength; index += 1) {
-    if (leftBytes[index] !== rightBytes[index]) return false;
-  }
-  return true;
-}
-
-function bufferSourceBytes(value: BufferSource): Uint8Array {
-  return ArrayBuffer.isView(value)
-    ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-    : new Uint8Array(value);
 }
 
 async function unregisterQuietly(
