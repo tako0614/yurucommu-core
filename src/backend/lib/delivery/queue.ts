@@ -10,7 +10,7 @@ import {
   deliveryQueue,
   type Database,
 } from "../../../db/index.ts";
-import { isSafeRemoteUrl } from "../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../ssrf.ts";
 import { DELIVERY_QUEUE_MESSAGE_VERSION } from "./types.ts";
 import {
   computeDeliveryJobId,

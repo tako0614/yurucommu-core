@@ -6,7 +6,7 @@ import {
   DELIVERY_ENDPOINT_CACHE_TTL_MS,
   safeParseIsoTimeMs,
 } from "./transformers.ts";
-import { isSafeRemoteUrl } from "../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../ssrf.ts";
 import { filterBlockedActorApIdsStrict } from "../blocklist.ts";
 
 export type PlannedEndpointGroup = {
