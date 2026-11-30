@@ -31,8 +31,8 @@ import {
   prepareCreatedPostFederation,
   prepareDeletedPostFederation,
 } from "../posts/federation.ts";
-import { setPostLike } from "../posts/like-mutation.ts";
-import { preparePostInsertStatements } from "../posts/post-helpers.ts";
+import { setPostLike } from "../../lib/post-like-mutation.ts";
+import { preparePostInsertStatements } from "../../lib/post-insert.ts";
 import {
   errAuth,
   errNotFound,
