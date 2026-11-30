@@ -57,7 +57,6 @@ import { logger } from "./lib/logger.ts";
 
 const log = logger.child({ component: "backend.index" });
 let lastOutboxRecoverySweep = 0;
-import type { IQueueBatch } from "./runtime/queue.ts";
 import type {
   D1Database,
   Fetcher,
@@ -72,10 +71,7 @@ import type {
   DeliveryQueueMessageV1,
 } from "./lib/delivery/types.ts";
 import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
-import {
-  handleDeliveryDlqBatch,
-  handleDeliveryQueueBatch,
-} from "./lib/delivery/queue-consumer.ts";
+import { handleYurucommuQueueBatch } from "./lib/delivery/queue-consumer.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
 import { enqueuePendingNotificationPushJobs } from "./lib/notification-push.ts";
@@ -1082,33 +1078,6 @@ export function createYurucommuBackendApp(
 const app = createYurucommuBackendApp();
 
 export const backendApp = app;
-
-export async function handleYurucommuQueueBatch(
-  batch: IQueueBatch<DeliveryQueueMessageV1 | DeliveryDlqMessageV1>,
-  env: Env,
-): Promise<void> {
-  const deliveryQueueName = env.DELIVERY_QUEUE_NAME ?? "yurucommu-delivery";
-  const deliveryDlqName = env.DELIVERY_DLQ_NAME ?? "yurucommu-delivery-dlq";
-
-  if (batch.queue === deliveryQueueName) {
-    return handleDeliveryQueueBatch(
-      batch as IQueueBatch<DeliveryQueueMessageV1>,
-      env,
-    );
-  }
-  if (batch.queue === deliveryDlqName) {
-    return handleDeliveryDlqBatch(
-      batch as IQueueBatch<DeliveryDlqMessageV1>,
-      env,
-    );
-  }
-
-  log.warn("Unknown queue", {
-    event: "queue.unknown",
-    queue: batch.queue,
-  });
-  batch.ackAll();
-}
 
 /**
  * Bindings that are not the runtime ports, and so pass through whichever lane

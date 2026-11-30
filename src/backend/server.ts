@@ -223,7 +223,8 @@ function createLocalQueue<T extends LocalQueueBody>(
     try {
       while (pending.length > 0) {
         const batchBodies = pending.splice(0, 100);
-        const { handleYurucommuQueueBatch } = await import("./index.ts");
+        const { handleYurucommuQueueBatch } =
+          await import("./lib/delivery/queue-consumer.ts");
         await handleYurucommuQueueBatch(
           createLocalMessageBatch(queueName, batchBodies, enqueue),
           env,

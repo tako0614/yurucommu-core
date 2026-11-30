@@ -33,6 +33,8 @@ import {
 } from "../notification-push.ts";
 
 const log = logger.child({ component: "delivery.queue" });
+// Keep the published queue entry's log attribution for unknown batches.
+const dispatchLog = logger.child({ component: "backend.index" });
 
 const BULKHEAD_PER_DOMAIN = 3;
 const BULKHEAD_GLOBAL_CONCURRENCY = 10;
@@ -47,6 +49,33 @@ function assertNever(x: never): never {
   throw new Error(
     `Unhandled delivery queue message type: ${JSON.stringify(x)}`,
   );
+}
+
+export async function handleYurucommuQueueBatch(
+  batch: IQueueBatch<DeliveryQueueMessageV1 | DeliveryDlqMessageV1>,
+  env: Env,
+): Promise<void> {
+  const deliveryQueueName = env.DELIVERY_QUEUE_NAME ?? "yurucommu-delivery";
+  const deliveryDlqName = env.DELIVERY_DLQ_NAME ?? "yurucommu-delivery-dlq";
+
+  if (batch.queue === deliveryQueueName) {
+    return handleDeliveryQueueBatch(
+      batch as IQueueBatch<DeliveryQueueMessageV1>,
+      env,
+    );
+  }
+  if (batch.queue === deliveryDlqName) {
+    return handleDeliveryDlqBatch(
+      batch as IQueueBatch<DeliveryDlqMessageV1>,
+      env,
+    );
+  }
+
+  dispatchLog.warn("Unknown queue", {
+    event: "queue.unknown",
+    queue: batch.queue,
+  });
+  batch.ackAll();
 }
 
 export async function handleDeliveryQueueBatch(
