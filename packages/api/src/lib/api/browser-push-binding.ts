@@ -2,6 +2,8 @@
 
 import type { NotificationPusherProduct } from "../../types/index.ts";
 
+const MAX_STORED_BINDING_LENGTH = 4096;
+
 type BrowserPushBindingIdentity = {
   readonly product: NotificationPusherProduct;
   readonly appId: string;
@@ -49,7 +51,7 @@ export function readBrowserPushBinding(
 ): StoredBrowserPushBinding | null {
   try {
     const value = runtime.storage?.getItem(browserPushBindingKey(config));
-    if (!value || value.length > 4096) return null;
+    if (!value || value.length > MAX_STORED_BINDING_LENGTH) return null;
     const parsed = JSON.parse(value) as Partial<StoredBrowserPushBinding>;
     if (
       typeof parsed.endpoint !== "string" ||
