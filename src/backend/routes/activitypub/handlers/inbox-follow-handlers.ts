@@ -38,6 +38,9 @@ import {
 } from "./inbox-shared-helpers.ts";
 
 type ActorRow = typeof actors.$inferSelect;
+type InboundDatabaseAccess = {
+  readonly getDb: () => Database;
+};
 type FollowReference = {
   followerApId: string;
   followingApId: string;
@@ -256,11 +259,11 @@ export async function handleFollow(
 // ---------------------------------------------------------------------------
 
 export async function handleAccept(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string | null,
 ) {
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const followId = getActivityObjectId(activity);
   if (!followId) return;
 
@@ -296,11 +299,11 @@ export async function handleAccept(
 // ---------------------------------------------------------------------------
 
 export async function handleReject(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string | null,
 ) {
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const followId = getActivityObjectId(activity);
   if (!followId) return;
 
@@ -334,13 +337,13 @@ export async function handleReject(
  * authored and rewriting every one of that actor's `objects` rows.
  */
 export async function handleUndo(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow | null,
   actor: string,
   baseUrl: string,
 ) {
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const activityObject = getActivityObject(activity);
   const objectType = activityObject?.type;
   const objectId = getActivityObjectId(activity);

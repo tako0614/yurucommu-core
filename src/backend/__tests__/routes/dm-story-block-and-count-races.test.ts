@@ -43,10 +43,7 @@ import {
   handleAccept,
   handleUndo,
 } from "../../routes/activitypub/handlers/inbox-follow-handlers.ts";
-import type {
-  Activity as InboxActivity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity as InboxActivity } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";
@@ -743,18 +740,16 @@ test("duplicate Accept does not over-count follower/following counts", async () 
     activityApId: followActivityId,
   });
 
-  const ctx = {
-    get: (key: string) => (key === "db" ? db : undefined),
-  } as unknown as ActivityContext;
+  const dependencies = { getDb: () => db };
   const acceptActivity: InboxActivity = {
     type: "Accept",
     actor: targetApId,
     object: followActivityId,
   };
 
-  await handleAccept(ctx, acceptActivity, targetApId);
+  await handleAccept(dependencies, acceptActivity, targetApId);
   // Duplicate Accept (e.g. retried federation delivery).
-  await handleAccept(ctx, acceptActivity, targetApId);
+  await handleAccept(dependencies, acceptActivity, targetApId);
 
   const follow = await db
     .select()
@@ -804,9 +799,7 @@ test("Undo of a never-accepted (pending) follow does not drift followerCount neg
     activityApId: followActivityId,
   });
 
-  const ctx = {
-    get: (key: string) => (key === "db" ? db : undefined),
-  } as unknown as ActivityContext;
+  const dependencies = { getDb: () => db };
   const recipient = await loadActorRow(db, targetApId);
   const undoActivity: InboxActivity = {
     type: "Undo",
@@ -814,7 +807,13 @@ test("Undo of a never-accepted (pending) follow does not drift followerCount neg
     object: { type: "Follow", id: followActivityId },
   };
 
-  await handleUndo(ctx, undoActivity, recipient, followerApId, APP_URL);
+  await handleUndo(
+    dependencies,
+    undoActivity,
+    recipient,
+    followerApId,
+    APP_URL,
+  );
 
   const target = await db
     .select({ followerCount: actors.followerCount })
@@ -844,9 +843,7 @@ test("duplicate Undo of an accepted follow decrements followerCount exactly once
     .set({ followerCount: 1 })
     .where(eq(actors.apId, targetApId));
 
-  const ctx = {
-    get: (key: string) => (key === "db" ? db : undefined),
-  } as unknown as ActivityContext;
+  const dependencies = { getDb: () => db };
   const recipient = await loadActorRow(db, targetApId);
   const undoActivity: InboxActivity = {
     type: "Undo",
@@ -854,10 +851,22 @@ test("duplicate Undo of an accepted follow decrements followerCount exactly once
     object: { type: "Follow", id: followActivityId },
   };
 
-  await handleUndo(ctx, undoActivity, recipient, followerApId, APP_URL);
+  await handleUndo(
+    dependencies,
+    undoActivity,
+    recipient,
+    followerApId,
+    APP_URL,
+  );
   // Retried/duplicate Undo: the follow row is already gone, so the second
   // Undo must be a no-op for the count.
-  await handleUndo(ctx, undoActivity, recipient, followerApId, APP_URL);
+  await handleUndo(
+    dependencies,
+    undoActivity,
+    recipient,
+    followerApId,
+    APP_URL,
+  );
 
   const target = await db
     .select({ followerCount: actors.followerCount })

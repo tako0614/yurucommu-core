@@ -637,13 +637,13 @@ function dispatchRecipientIndependentActivity(
 ): Promise<void> | undefined {
   switch (activityType) {
     case "Accept":
-      return handleAccept(c, activity, actor);
+      return handleAccept({ getDb: () => c.get("db") }, activity, actor);
     case "Delete":
       return dispatchInboundDelete(c, activity);
     case "Update":
       return handleUpdate(inboundObjectDependencies(c), activity, actor);
     case "Reject":
-      return handleReject(c, activity, actor);
+      return handleReject({ getDb: () => c.get("db") }, activity, actor);
     case "Flag":
       return handleFlag(c, activity, actor);
     case "Move":
@@ -675,7 +675,13 @@ async function dispatchUserActivity(
       );
       break;
     case "Undo":
-      await handleUndo(c, activity, recipient, actor, baseUrl);
+      await handleUndo(
+        { getDb: () => c.get("db") },
+        activity,
+        recipient,
+        actor,
+        baseUrl,
+      );
       break;
     case "Create":
       await handleCreate(
@@ -736,7 +742,13 @@ async function dispatchInstanceActivity(
     // object-actor-scoped and is dispatched with its resolved target.
     // `null` is the honest recipient here, and handleUndo refuses the
     // follow branch without one.
-    await handleUndo(c, activity, null, actor, baseUrl);
+    await handleUndo(
+      { getDb: () => c.get("db") },
+      activity,
+      null,
+      actor,
+      baseUrl,
+    );
     return;
   }
 
