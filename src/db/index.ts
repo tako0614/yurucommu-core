@@ -9,24 +9,18 @@
  * different concrete result-row types (`D1Result` vs libsql's `ResultSet`).
  * The query-builder surface this app uses (`select`, `insert`, `update`,
  * `delete`, transactions) is inherited from the common base. The `Database`
- * union below preserves both result-row types; consumers that need to
+ * type preserves the driver-specific results; consumers that need to
  * inspect post-mutation metadata go through `affectedRowCount`.
  */
 
-import type { D1Database, D1Result } from "@cloudflare/workers-types";
+import type { D1Database } from "@cloudflare/workers-types";
 import { drizzle as drizzleD1, type DrizzleD1Database } from "drizzle-orm/d1";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
-import type { ResultSet } from "@libsql/client";
-import type { SqliteRemoteResult } from "drizzle-orm/sqlite-proxy";
 import { isNull } from "drizzle-orm";
+import type { Database } from "./database.ts";
 import * as schema from "./schema.ts";
 
-export type Database = BaseSQLiteDatabase<
-  "async",
-  D1Result | ResultSet | SqliteRemoteResult,
-  typeof schema
->;
+export type { Database } from "./database.ts";
 
 const d1Databases = new WeakMap<D1Database, DrizzleD1Database<typeof schema>>();
 
