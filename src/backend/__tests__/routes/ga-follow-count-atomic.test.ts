@@ -319,7 +319,7 @@ test("[audit#18] inbound Reject of an ACCEPTED follow decrements the local follo
     .where(eq(actors.apId, LOCAL_FOLLOWER));
 
   await handleReject(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/reject-1",
       type: "Reject",
@@ -365,7 +365,7 @@ test("[audit#18] inbound Reject of a PENDING follow does NOT decrement (never co
     .where(eq(actors.apId, LOCAL_FOLLOWER));
 
   await handleReject(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/reject-2",
       type: "Reject",

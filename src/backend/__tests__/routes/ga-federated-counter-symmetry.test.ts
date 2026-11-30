@@ -198,7 +198,7 @@ test("COUNTER-SYM: undo Like with a directObject recomputes the counter (exactly
   } as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -209,7 +209,7 @@ test("COUNTER-SYM: undo Like with a directObject recomputes the counter (exactly
   // Peer retry of the SAME Undo. The edge is already gone; the recompute is a
   // no-op against the empty edge set, so the counter does NOT drift negative.
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -236,7 +236,7 @@ test("actor identity: cosmetic signer spelling can undo its retained Like", asyn
   });
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-like-cosmetic",
       type: "Undo",
@@ -288,7 +288,7 @@ test("COUNTER-SYM: crash-then-retry of an undo Announce (edge gone, counter stal
   } as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -338,7 +338,7 @@ test("COUNTER-SYM: bare-id Undo Like resolves via activity row and recomputes", 
   } as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -348,7 +348,7 @@ test("COUNTER-SYM: bare-id Undo Like resolves via activity row and recomputes", 
 
   // Peer retry: activity row still present but edge gone; recompute stays 0.
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -410,7 +410,7 @@ test("bare-id Undo resolves a colliding same-origin wire id only within the sign
   ]);
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-colliding-like",
       type: "Undo",
@@ -487,7 +487,7 @@ test("bare-id Undo reaches a cosmetic legacy activity behind 64 same-origin sibl
     }) as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo(SAME_HOST_MALLORY),
     recipientRow(LOCAL_BOB),
     SAME_HOST_MALLORY,
@@ -496,7 +496,7 @@ test("bare-id Undo reaches a cosmetic legacy activity behind 64 same-origin sibl
   expect(await likeCount(db)).toBe(1);
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo(REMOTE_ALICE),
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -536,14 +536,14 @@ test("COUNTER-SYM: Accept flips the edge and bumps both counts in one batch, exa
     object: followActivityId,
   } as unknown as Activity;
 
-  await handleAccept(ctxFor(db), accept, REMOTE_ALICE);
+  await handleAccept({ getDb: () => db }, accept, REMOTE_ALICE);
   expect(await followEdgeStatus(db, LOCAL_BOB, REMOTE_ALICE)).toBe("accepted");
   expect(await followingCount(db, LOCAL_BOB)).toBe(1);
   expect(await followerCount(db, REMOTE_ALICE)).toBe(1);
 
   // Duplicate Accept (peer retry). The edge is already accepted; the guarded
   // increments do not fire again.
-  await handleAccept(ctxFor(db), accept, REMOTE_ALICE);
+  await handleAccept({ getDb: () => db }, accept, REMOTE_ALICE);
   expect(await followingCount(db, LOCAL_BOB)).toBe(1);
   expect(await followerCount(db, REMOTE_ALICE)).toBe(1);
 });
@@ -578,7 +578,7 @@ test("COUNTER-SYM: crash-then-retry of Accept (edge already accepted, counts not
   // transition to replay). The fix makes the flip+increments a single atomic
   // unit, so this state is only reachable via a torn legacy write, never via a
   // partial commit of the new path. Re-dispatch must NOT double-bump.
-  await handleAccept(ctxFor(db), accept, REMOTE_ALICE);
+  await handleAccept({ getDb: () => db }, accept, REMOTE_ALICE);
   expect(await followingCount(db, LOCAL_BOB)).toBeLessThanOrEqual(1);
   expect(await followerCount(db, REMOTE_ALICE)).toBeLessThanOrEqual(1);
 });
@@ -600,12 +600,12 @@ test("actor identity: cosmetic followee spelling can Accept but a sibling actor 
     object: followId,
   } as unknown as Activity;
 
-  await handleAccept(ctxFor(db), accept, SAME_HOST_MALLORY);
+  await handleAccept({ getDb: () => db }, accept, SAME_HOST_MALLORY);
   expect(await followEdgeStatus(db, LOCAL_BOB, REMOTE_ALICE_COSMETIC)).toBe(
     "pending",
   );
 
-  await handleAccept(ctxFor(db), accept, REMOTE_ALICE);
+  await handleAccept({ getDb: () => db }, accept, REMOTE_ALICE);
   expect(await followEdgeStatus(db, LOCAL_BOB, REMOTE_ALICE_COSMETIC)).toBe(
     "accepted",
   );
@@ -632,7 +632,7 @@ test("actor identity: Accept collapses equivalent pending followee edges into on
   ]);
 
   await handleAccept(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/accept-cosmetic-all",
       type: "Accept",
@@ -672,7 +672,7 @@ test("actor identity: Reject removes every equivalent accepted followee edge", a
   ]);
 
   await handleReject(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/reject-cosmetic",
       type: "Reject",
@@ -718,7 +718,7 @@ test("COUNTER-SYM: undo Follow removes the edge and decrements followerCount, ex
   } as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -729,7 +729,7 @@ test("COUNTER-SYM: undo Follow removes the edge and decrements followerCount, ex
 
   // Peer retry: edge already gone; the guarded -1 does not underflow.
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -760,7 +760,7 @@ test("COUNTER-SYM: undo of a pending Follow never decrements (was never counted)
   } as unknown as Activity;
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     undo,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -787,7 +787,7 @@ test("typed Undo(Follow) cannot delete one target's edge while decrementing anot
   // delivery recipient claim Bob. Applying the id edge with Bob's counter key
   // would tear the edge/counter invariant across two local actors.
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-target-conflict",
       type: "Undo",
@@ -838,7 +838,7 @@ test("bare-id Undo(Follow) delivered to the wrong recipient leaves edge and coun
   });
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-bare-wrong-target",
       type: "Undo",
@@ -869,7 +869,7 @@ test("actor identity: cosmetic follower spelling can Undo its own Follow", async
   });
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-follow-cosmetic",
       type: "Undo",
@@ -912,7 +912,7 @@ test("actor identity: Undo(Follow) removes every equivalent accepted follower ed
   ]);
 
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     {
       id: "https://remote.example/activities/undo-follow-cosmetic-all",
       type: "Undo",
@@ -1392,7 +1392,7 @@ test("SECURITY: a cross-actor Undo(Like) by activity id cannot remove a victim's
     object: { type: "Like", id: aliceLikeId },
   } as unknown as Activity;
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     forgery,
     recipientRow(LOCAL_BOB),
     REMOTE_MALLORY,
@@ -1416,7 +1416,7 @@ test("SECURITY: a cross-actor Undo(Like) by activity id cannot remove a victim's
     object: { type: "Like", id: aliceLikeId },
   } as unknown as Activity;
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     legit,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
@@ -1446,7 +1446,7 @@ test("SECURITY: a cross-actor Undo(Follow) cannot sever a victim's follow edge",
     object: { type: "Follow", id: aliceFollowId },
   } as unknown as Activity;
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     forgery,
     recipientRow(LOCAL_BOB),
     REMOTE_MALLORY,
@@ -1465,7 +1465,7 @@ test("SECURITY: a cross-actor Undo(Follow) cannot sever a victim's follow edge",
     object: { type: "Follow", id: aliceFollowId },
   } as unknown as Activity;
   await handleUndo(
-    ctxFor(db),
+    { getDb: () => db },
     legit,
     recipientRow(LOCAL_BOB),
     REMOTE_ALICE,
