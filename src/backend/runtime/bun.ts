@@ -78,11 +78,11 @@ type CommitRecord = CommitState & { key: string; keyHash: string };
 
 type ResolvedObject = {
   filePath: string;
-  bodyHandle?: FileHandle;
+  bodyHandle: FileHandle;
   metadata: {
     contentType?: string;
   };
-  releaseBody?: () => Promise<void>;
+  releaseBody: () => Promise<void>;
 };
 
 type TempLease = (() => Promise<void>) & {
@@ -290,24 +290,6 @@ function parseObjectMetadata(valueText: string): {
         ? legacyContentType
         : undefined;
   return contentType === undefined ? {} : { contentType };
-}
-
-/**
- * Read the JSON metadata sidecar for a storage key.
- * Returns an empty object if the sidecar doesn't exist or can't be parsed.
- */
-async function readMetadata(metaPath: string): Promise<{
-  contentType?: string;
-}> {
-  try {
-    const metaFile = Bun.file(metaPath);
-    if (await metaFile.exists()) {
-      return parseObjectMetadata(await metaFile.text());
-    }
-  } catch {
-    // No metadata file or unreadable
-  }
-  return {};
 }
 
 /**
@@ -1015,13 +997,8 @@ export class BunStorage implements ObjectStore {
     return this.parseGenerationMetadata(await readFileHandleText(handle));
   }
 
-  private async resolveObject(
-    key: string,
-    withLease = false,
-  ): Promise<ResolvedObject | null> {
-    const releaseKeyRead = withLease
-      ? this.acquireKeyReadReservation(key)
-      : undefined;
+  private async resolveObject(key: string): Promise<ResolvedObject | null> {
+    const releaseKeyRead = this.acquireKeyReadReservation(key);
     let readerLease: TempLease | undefined;
     const releaseReaderLease = async () => {
       const release = readerLease;
@@ -1030,7 +1007,7 @@ export class BunStorage implements ObjectStore {
       if (release) this.scheduleReclaim(key);
     };
     try {
-      if (withLease) readerLease = await this.createReaderLease(key);
+      readerLease = await this.createReaderLease(key);
       for (let attempt = 0; attempt < OBJECT_RESOLVE_ATTEMPTS; attempt += 1) {
         let commit: CommitRecord | undefined;
         try {
@@ -1048,16 +1025,14 @@ export class BunStorage implements ObjectStore {
         if (commit) {
           if (commit.state === "deleted") return null;
           const generation = commit.generation;
-          const generationLease = withLease
-            ? this.acquireGenerationLease(key, generation)
-            : undefined;
+          const generationLease = this.acquireGenerationLease(key, generation);
           let bodyHandle: FileHandle | undefined;
           let metadataHandle: FileHandle | undefined;
           let generationProtectionReleased = false;
           const releaseGenerationProtection = async () => {
             if (generationProtectionReleased) return;
             generationProtectionReleased = true;
-            await generationLease?.();
+            await generationLease();
           };
           let bodyReleased = false;
           const releaseBody = async () => {
@@ -1093,45 +1068,33 @@ export class BunStorage implements ObjectStore {
               continue;
             }
 
-            if (withLease) {
-              // Open both files before releasing the marker read. Once the body
-              // descriptor is open, a concurrent unlink cannot invalidate this
-              // read on POSIX; a missing path simply causes a bounded marker
-              // reread/retry against the winning generation.  The owned-open
-              // helper rejects hardlinks/symlinks and reads through the FD,
-              // closing both the identity and path-swap windows.
-              bodyHandle = (await this.files.openOwnedInternalFile(filePath))
-                .handle;
-              metadataHandle = (
-                await this.files.openOwnedInternalFile(metaPath)
-              ).handle;
-              const metadata =
-                await this.readGenerationMetadataHandle(metadataHandle);
-              await metadataHandle.close();
-              metadataHandle = undefined;
-              // Once the body FD is open and metadata is materialized, POSIX
-              // unlink semantics keep those exact bytes readable without any
-              // pathname lease. Release both local and cross-instance path
-              // protection now so an undrained lazy stream cannot retain every
-              // superseded generation or one lease FD per object lifetime.
-              await releaseGenerationProtection();
-              await releaseReaderLease();
-              return {
-                filePath: resolvedFilePath,
-                bodyHandle,
-                metadata,
-                releaseBody,
-              };
-            }
-
-            const openedBody = await this.files.openOwnedInternalFile(filePath);
-            const openedMeta = await this.files.openOwnedInternalFile(metaPath);
-            await openedBody.handle.close();
-            await openedMeta.handle.close();
+            // Open both files before releasing the marker read. Once the body
+            // descriptor is open, a concurrent unlink cannot invalidate this
+            // read on POSIX; a missing path simply causes a bounded marker
+            // reread/retry against the winning generation.  The owned-open
+            // helper rejects hardlinks/symlinks and reads through the FD,
+            // closing both the identity and path-swap windows.
+            bodyHandle = (await this.files.openOwnedInternalFile(filePath))
+              .handle;
+            metadataHandle = (await this.files.openOwnedInternalFile(metaPath))
+              .handle;
             const metadata =
-              await this.readGenerationMetadata(resolvedMetaPath);
+              await this.readGenerationMetadataHandle(metadataHandle);
+            await metadataHandle.close();
+            metadataHandle = undefined;
+            // Once the body FD is open and metadata is materialized, POSIX
+            // unlink semantics keep those exact bytes readable without any
+            // pathname lease. Release both local and cross-instance path
+            // protection now so an undrained lazy stream cannot retain every
+            // superseded generation or one lease FD per object lifetime.
             await releaseGenerationProtection();
-            return { filePath: resolvedFilePath, metadata };
+            await releaseReaderLease();
+            return {
+              filePath: resolvedFilePath,
+              bodyHandle,
+              metadata,
+              releaseBody,
+            };
           } catch (error) {
             await releaseAttempt();
             if (
@@ -1151,17 +1114,13 @@ export class BunStorage implements ObjectStore {
         // churn; retry the marker read while the internal object directory is
         // present. A genuinely marker-less legacy object still falls through
         // after the bounded resolve attempts.
-        if (withLease) {
-          const internalObjectPath = this.files.internalObjectPath(key);
-          if (
-            (await this.files.resolveExistingInternalPath(
-              internalObjectPath,
-            )) &&
-            attempt + 1 < OBJECT_RESOLVE_ATTEMPTS
-          ) {
-            await yieldForFilesystem();
-            continue;
-          }
+        const internalObjectPath = this.files.internalObjectPath(key);
+        if (
+          (await this.files.resolveExistingInternalPath(internalObjectPath)) &&
+          attempt + 1 < OBJECT_RESOLVE_ATTEMPTS
+        ) {
+          await yieldForFilesystem();
+          continue;
         }
 
         // Objects written by older BunStorage versions use the body + metadata
@@ -1172,62 +1131,53 @@ export class BunStorage implements ObjectStore {
         if (!resolvedFilePath) return null;
         const file = Bun.file(resolvedFilePath);
         if (!(await file.exists())) return null;
-        if (withLease) {
-          let bodyHandle: FileHandle | undefined;
-          let metadataHandle: FileHandle | undefined;
-          try {
-            const openedBody =
-              await this.files.openOwnedLegacyFile(resolvedFilePath);
-            bodyHandle = openedBody.handle;
-            const resolvedMetaPath = await this.files.resolveExistingLegacyPath(
-              this.files.legacyMetadataPath(key),
+        let bodyHandle: FileHandle | undefined;
+        let metadataHandle: FileHandle | undefined;
+        try {
+          const openedBody =
+            await this.files.openOwnedLegacyFile(resolvedFilePath);
+          bodyHandle = openedBody.handle;
+          const resolvedMetaPath = await this.files.resolveExistingLegacyPath(
+            this.files.legacyMetadataPath(key),
+          );
+          let metadata: ResolvedObject["metadata"] = {};
+          if (resolvedMetaPath) {
+            const openedMeta =
+              await this.files.openOwnedLegacyFile(resolvedMetaPath);
+            metadataHandle = openedMeta.handle;
+            metadata = this.parseGenerationMetadata(
+              await readFileHandleText(metadataHandle),
             );
-            let metadata: ResolvedObject["metadata"] = {};
-            if (resolvedMetaPath) {
-              const openedMeta =
-                await this.files.openOwnedLegacyFile(resolvedMetaPath);
-              metadataHandle = openedMeta.handle;
-              metadata = this.parseGenerationMetadata(
-                await readFileHandleText(metadataHandle),
-              );
-              await metadataHandle.close();
-              metadataHandle = undefined;
-            }
-            let released = false;
-            const releaseBody = async () => {
-              if (released) return;
-              released = true;
-              if (bodyHandle) {
-                await bodyHandle.close().catch(() => undefined);
-                bodyHandle = undefined;
-              }
-            };
-            await releaseReaderLease();
-            return {
-              filePath: resolvedFilePath,
-              bodyHandle,
-              metadata,
-              releaseBody,
-            };
-          } catch (error) {
-            if (metadataHandle)
-              await metadataHandle.close().catch(() => undefined);
-            if (bodyHandle) await bodyHandle.close().catch(() => undefined);
-            if (isNotFoundError(error) && attempt < 2) continue;
-            throw error;
+            await metadataHandle.close();
+            metadataHandle = undefined;
           }
+          let released = false;
+          const releaseBody = async () => {
+            if (released) return;
+            released = true;
+            if (bodyHandle) {
+              await bodyHandle.close().catch(() => undefined);
+              bodyHandle = undefined;
+            }
+          };
+          await releaseReaderLease();
+          return {
+            filePath: resolvedFilePath,
+            bodyHandle,
+            metadata,
+            releaseBody,
+          };
+        } catch (error) {
+          if (metadataHandle)
+            await metadataHandle.close().catch(() => undefined);
+          if (bodyHandle) await bodyHandle.close().catch(() => undefined);
+          if (isNotFoundError(error) && attempt < 2) continue;
+          throw error;
         }
-        const resolvedMetaPath = await this.files.resolveExistingLegacyPath(
-          this.files.legacyMetadataPath(key),
-        );
-        const metadata = resolvedMetaPath
-          ? await readMetadata(resolvedMetaPath)
-          : {};
-        return { filePath: resolvedFilePath, metadata };
       }
       return null;
     } finally {
-      releaseKeyRead?.();
+      releaseKeyRead();
       await releaseReaderLease();
     }
   }
@@ -1585,14 +1535,11 @@ export class BunStorage implements ObjectStore {
     let releaseBody: (() => Promise<void>) | undefined;
     let bodyHandedOff = false;
     try {
-      const resolvedObject = await this.resolveObject(key, true);
+      const resolvedObject = await this.resolveObject(key);
       if (!resolvedObject) return null;
       releaseBody = resolvedObject.releaseBody;
       const metadata = resolvedObject.metadata;
 
-      if (!resolvedObject.bodyHandle) {
-        throw new Error("BunStorage object body is not open");
-      }
       const byteLength = (await resolvedObject.bodyHandle.stat()).size;
       if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
         throw new Error("invalid filesystem object size");
