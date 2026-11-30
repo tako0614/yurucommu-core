@@ -2,6 +2,7 @@ import type {
   NotificationPusherProduct,
   NotificationPusherRegistration,
 } from "../../types/index.ts";
+import { normalizePushGatewayUrl } from "../../types/notification-push-url.ts";
 import {
   registerNotificationPusher,
   unregisterNotificationPusher,
@@ -371,78 +372,9 @@ function normalizeServerOrigin(value: string): string | null {
   }
 }
 
-/**
- * Client-side push URL policy (gateway URLs for native `http` pushers and
- * Web Push endpoints alike). MUST stay behaviorally equivalent to the
- * server's `normalizeGatewayUrl` in the notification pusher contract — a
- * client-accepted / server-rejected URL yields a confusing "registers but
- * 400s" failure. The equivalence is pinned by a shared-fixture drift test.
- */
+/** Canonicalize a native gateway URL or Web Push endpoint for browser use. */
 export function normalizeBrowserPushGatewayUrl(value: string): string | null {
-  return normalizeGatewayUrl(value);
-}
-
-function normalizeGatewayUrl(value: string): string | null {
-  try {
-    const url = new URL(value.trim());
-    if (url.username || url.password || url.hash) return null;
-    if (url.protocol === "https:") {
-      if (url.port && url.port !== "443") return null;
-      if (!isPublicHttpsHostname(url.hostname)) return null;
-      return url.toString();
-    }
-    if (url.protocol !== "http:" || !isLoopbackHostname(url.hostname)) {
-      return null;
-    }
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
-function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    normalized === "::1"
-  ) {
-    return true;
-  }
-  const octets = normalized.split(".").map(Number);
-  return (
-    octets.length === 4 &&
-    octets.every(
-      (part) => Number.isInteger(part) && part >= 0 && part <= 255,
-    ) &&
-    octets[0] === 127
-  );
-}
-
-function isPublicHttpsHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  // A trailing dot is the same DNS name as without it, so `localhost.`,
-  // `metadata.google.internal.` or `intranet.` would slip past the suffix and
-  // single-label checks below. Refuse empty labels outright.
-  if (normalized.split(".").some((label) => label === "")) return false;
-  if (
-    !normalized.includes(".") ||
-    normalized.endsWith(".localhost") ||
-    normalized.endsWith(".local") ||
-    normalized.endsWith(".internal") ||
-    normalized.endsWith(".home") ||
-    normalized.endsWith(".lan")
-  ) {
-    return false;
-  }
-  const ipv4 = normalized.split(".").map(Number);
-  if (
-    ipv4.length === 4 &&
-    ipv4.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)
-  ) {
-    return false;
-  }
-  return !normalized.includes(":");
+  return normalizePushGatewayUrl(value);
 }
 
 function decodeBase64Url(

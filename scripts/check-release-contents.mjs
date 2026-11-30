@@ -75,6 +75,7 @@ requireFiles(
     "migrations/0019_notification_push_delivery.sql",
     "packages/api/src/lib/api/browser-push.ts",
     "packages/api/src/lib/api/browser-push-binding.ts",
+    "packages/api/src/types/notification-push-url.ts",
     "src/backend/lib/notification-push.ts",
     "src/backend/lib/notification-pusher-contract.ts",
     "src/backend/routes/notification-pushers.ts",

@@ -26,7 +26,8 @@ yurucommu-coreのinstanceが、ブラウザ・ホーム画面のweb app・ブラ
   `.home`・`.lan`・1語のhost・空のlabelを拒否）。末尾の点（`localhost.`、`metadata.google.internal.`、`intranet.`）は
   点の無い名前と同じDNS名なので、空のlabelとして拒否します。gatewayのhost allowlistは適用しません。push serviceは
   どこでもよいためです。開発用に、`YURUCOMMU_NOTIFICATION_PUSH_ALLOW_INSECURE_LOOPBACK` があるときだけ
-  `http://127.0.0.1` などを受け付けます。同じ規則のSDK側の写しは、共有のfixture（`gateway-url-fixtures.ts`）で揃えています。
+  `http://127.0.0.1` などを受け付けます。SDKとサーバーは `notification-push-url.ts` の構文検査と正規化を共有します。
+  サーバーの登録入口では、前後の空白を除いた入力に2,048文字の上限を適用します。
 - 保存するのは `pushkey`（p256dh）、`gateway_url` 列にendpoint、`data_json` に `{auth, session}` です。`session` は登録した
   requestのsession（cookieまたはBearer）の保存鍵（`sessions.id`）で、server内だけで使います。応答に `auth` も `session` も
   返しません。sessionの資格情報が無いrequestからの `webpush` の登録は401です。
