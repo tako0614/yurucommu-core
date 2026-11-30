@@ -123,6 +123,7 @@ import {
 } from "../../../lib/post-visibility.ts";
 import { logger } from "../../../lib/logger.ts";
 import { anyOwnerSuppressesInboundActor } from "../../../lib/personal-actor-moderation.ts";
+import type { ObjectStore } from "../../../runtime/types.ts";
 import {
   type Activity,
   type ActivityContext,
@@ -135,6 +136,16 @@ import {
 const log = logger.child({ component: "activitypub.inbox.content" });
 
 type ActorRow = typeof actors.$inferSelect;
+
+type InboundDatabaseAccess = {
+  readonly getDb: () => Database;
+};
+type InboundObjectDependencies = InboundDatabaseAccess & {
+  readonly getBaseUrl: () => string;
+};
+type InboundDeleteDependencies = InboundObjectDependencies & {
+  readonly getMedia: () => ObjectStore | undefined;
+};
 
 class InboundNoteIdentityConflict extends Error {}
 
@@ -454,18 +465,24 @@ function isDirectNote(
 // ---------------------------------------------------------------------------
 
 export async function handleCreate(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
   baseUrl: string,
 ) {
   try {
-    await createInboundObject(c, activity, recipient, actor, baseUrl);
+    await createInboundObject(
+      dependencies,
+      activity,
+      recipient,
+      actor,
+      baseUrl,
+    );
   } catch (error) {
     const objectId = getActivityObjectId(activity);
     if (error instanceof InboundNoteUpdateConflict && objectId) {
-      const db = c.get("db");
+      const db = dependencies.getDb();
       if (await hasTerminalNoteDeletion(db, actor, objectId)) return;
       const retained = await readNoteProjection(db, objectId);
       if (
@@ -501,17 +518,17 @@ export async function handleCreate(
 }
 
 async function createInboundObject(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
   baseUrl: string,
 ) {
-  const db = c.get("db"),
+  const db = dependencies.getDb(),
     object = getActivityObject(activity);
   if (!object) return;
   if (isStoryType(object.type)) {
-    await handleCreateStory(c, activity, actor, baseUrl);
+    await handleCreateStory(dependencies, activity, actor, baseUrl);
     return;
   }
   if (!typeIncludes(object.type, "Note")) return;
@@ -684,12 +701,12 @@ async function createInboundObject(
 // ---------------------------------------------------------------------------
 
 export async function handleCreateStory(
-  c: ActivityContext,
+  { getDb }: InboundDatabaseAccess,
   activity: Activity,
   actor: string,
   baseUrl: string,
 ) {
-  let db = c.get("db");
+  let db = getDb();
   const object = getActivityObject(activity);
   if (!object) return;
 
@@ -1082,11 +1099,10 @@ function retainedRemoteActorWhere(column: SQLiteColumn, actorId: string) {
  * media are remote URLs, not local uploads), so no media purge is needed.
  */
 async function handleRemoteActorDelete(
-  c: ActivityContext,
+  db: Database,
   actorId: string,
   deleteActivityApId: string,
 ): Promise<void> {
-  const db = c.get("db");
   const canonicalActorId = normalizeActivityPubActorId(actorId) ?? actorId;
 
   // A Delete(actor) is one authority transition: the remote identity, its
@@ -1343,8 +1359,11 @@ async function handleRemoteActorDelete(
   });
 }
 
-export async function handleDelete(c: ActivityContext, activity: Activity) {
-  const sourceDb = c.get("db");
+export async function handleDelete(
+  { getDb, getBaseUrl, getMedia }: InboundDeleteDependencies,
+  activity: Activity,
+) {
+  const sourceDb = getDb();
   const objectId = getActivityObjectId(activity);
   if (!objectId) return;
 
@@ -1363,7 +1382,7 @@ export async function handleDelete(c: ActivityContext, activity: Activity) {
   const identity = validateInboundObjectIdentity(
     objectId,
     actorId,
-    c.env.APP_URL,
+    getBaseUrl(),
   );
   const canonicalActor = normalizeActivityPubActorId(actorId);
   if (
@@ -1416,7 +1435,8 @@ export async function handleDelete(c: ActivityContext, activity: Activity) {
     // signer. Tombstone the remote locally so a stale profile + dangling follow
     // edge + cached content do not survive indefinitely.
     if (isSameActivityPubActor(objectId, actorId)) {
-      await handleRemoteActorDelete(c, actorId, activity.id ?? actorId);
+      const deleteActivityApId = activity.id ?? actorId;
+      await handleRemoteActorDelete(getDb(), actorId, deleteActivityApId);
     }
     return;
   }
@@ -1439,7 +1459,7 @@ export async function handleDelete(c: ActivityContext, activity: Activity) {
   // (D1 ignores PRAGMA foreign_keys), so cascade explicitly to avoid orphans.
   // Covers likes/announces/bookmarks/object_recipients/story_* in one place,
   // shared with the local DELETE /posts/:id path.
-  const mediaKeys = await deleteObjectCascade(db, objectId, c.env.MEDIA, {
+  const mediaKeys = await deleteObjectCascade(db, objectId, getMedia(), {
     preserveInboundClaimActivityApId: activity.id,
   });
 
@@ -1486,7 +1506,7 @@ export async function handleDelete(c: ActivityContext, activity: Activity) {
   // Irreversible R2 purge LAST — after the objects row is gone. On the queue-
   // backed inbox path a failure here is also self-healing: a Delete retry
   // re-runs, finds no media_uploads rows, and proceeds.
-  await purgeMediaBlobs(sourceDb, c.env.MEDIA, mediaKeys);
+  await purgeMediaBlobs(sourceDb, getMedia(), mediaKeys);
 }
 
 // ---------------------------------------------------------------------------
@@ -1494,11 +1514,11 @@ export async function handleDelete(c: ActivityContext, activity: Activity) {
 // ---------------------------------------------------------------------------
 
 export async function handleUpdate(
-  c: ActivityContext,
+  { getDb, getBaseUrl }: InboundObjectDependencies,
   activity: Activity,
   actor: string,
 ) {
-  const db = c.get("db");
+  const db = getDb();
   const object = getActivityObject(activity);
   if (!object) return;
 
@@ -1673,7 +1693,7 @@ export async function handleUpdate(
     return;
   if (
     !existing &&
-    !validateInboundObjectIdentity(objectId, actor, c.env.APP_URL).ok
+    !validateInboundObjectIdentity(objectId, actor, getBaseUrl()).ok
   )
     return;
   if (await ownerSuppressesInboundActor(db, actor)) return;
@@ -1702,7 +1722,7 @@ export async function handleUpdate(
     before,
     window,
     actor,
-    c.env.APP_URL,
+    getBaseUrl(),
   );
   try {
     await commitNoteProjection(db, before, projected, window);

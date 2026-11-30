@@ -38,7 +38,6 @@ import {
 import { deleteObjectCascade } from "../../lib/object-delete-cascade.ts";
 import postsRoutes from "../../routes/posts/routes.ts";
 import { handleDelete } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
-import type { ActivityContext } from "../../routes/activitypub/inbox-types.ts";
 import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
@@ -144,16 +143,12 @@ async function countChildRows(
   );
 }
 
-function mockContext(db: Database): ActivityContext {
+function mockContext(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    // handleDelete passes `c.env.MEDIA` into deleteObjectCascade so the
-    // object-attached media uploads can be reaped (and their R2 blobs purged
-    // when a binding exists). This test has no R2, so MEDIA is absent — the
-    // cascade's media reaper accepts an undefined binding and skips the blob
-    // purge. `env` must still exist or `c.env.MEDIA` throws.
-    env: {},
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => APP_URL,
+    getMedia: () => undefined,
+  };
 }
 
 test("deleteObjectCascade removes every CASCADE-keyed child row and leaves unrelated objects untouched", async () => {

@@ -14,7 +14,6 @@ import {
 } from "../../../db/index.ts";
 import { handleCreate } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
 import { parseActivity } from "../../lib/activitypub-validators.ts";
-import type { ActivityContext } from "../../routes/activitypub/inbox-types.ts";
 
 // ---------------------------------------------------------------------------
 // Audit #23 / finding B — federated @-mentions must notify the mentioned local
@@ -62,11 +61,10 @@ async function seedActor(
   });
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { MEDIA: undefined },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+  };
 }
 
 function recipientRow() {

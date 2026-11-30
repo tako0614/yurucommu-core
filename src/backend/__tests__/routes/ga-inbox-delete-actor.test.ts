@@ -19,10 +19,7 @@ import { cacheRemoteActorDocument } from "../../lib/activitypub-actor-cache.ts";
 import { upsertDeliveryJob } from "../../lib/delivery/queue.ts";
 import { computeDeliveryJobId } from "../../lib/delivery/transformers.ts";
 import { handleDelete } from "../../routes/activitypub/handlers/inbox-content-handlers.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 // Audit #8 finding #4: an inbound Delete(Actor) (object === actor, the standard
@@ -40,11 +37,12 @@ async function freshDb(): Promise<Database> {
   return (await createTestDb()).db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database) {
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { MEDIA: undefined, APP_URL },
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    getBaseUrl: () => APP_URL,
+    getMedia: () => undefined,
+  };
 }
 
 const deleteActor = (actor: string): Activity =>
