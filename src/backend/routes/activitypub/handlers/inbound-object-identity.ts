@@ -1,4 +1,5 @@
-import { isLocal, isSafeRemoteUrl } from "../../../federation-helpers.ts";
+import { isLocal } from "../../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../../lib/ssrf.ts";
 
 export const MAX_INBOUND_OBJECT_ID_LENGTH = 2048;
 
