@@ -665,6 +665,35 @@ function dispatchInboundDelete(c: HonoContext, activity: Activity) {
   );
 }
 
+function dispatchRecipientIndependentActivity(
+  c: HonoContext,
+  activityType: string,
+  activity: Activity,
+  actor: string,
+  baseUrl: string,
+): Promise<void> | undefined {
+  switch (activityType) {
+    case "Accept":
+      return handleAccept(c, activity, actor);
+    case "Delete":
+      return dispatchInboundDelete(c, activity);
+    case "Update":
+      return handleUpdate(inboundObjectDependencies(c), activity, actor);
+    case "Reject":
+      return handleReject(c, activity, actor);
+    case "Flag":
+      return handleFlag(c, activity, actor);
+    case "Move":
+      return handleMove(c, activity, actor);
+    case "Like":
+      return handleLike(c, activity, actor, baseUrl);
+    case "Announce":
+      return handleAnnounce(c, activity, actor, baseUrl);
+    default:
+      return undefined;
+  }
+}
+
 async function dispatchUserActivity(
   c: HonoContext,
   activityType: string,
@@ -682,14 +711,8 @@ async function dispatchUserActivity(
         sourceActivityId,
       );
       break;
-    case "Accept":
-      await handleAccept(c, activity, actor);
-      break;
     case "Undo":
       await handleUndo(c, activity, recipient, actor, baseUrl);
-      break;
-    case "Like":
-      await handleLike(c, activity, actor, baseUrl);
       break;
     case "Create":
       await handleCreate(
@@ -700,18 +723,6 @@ async function dispatchUserActivity(
         baseUrl,
       );
       break;
-    case "Delete":
-      await dispatchInboundDelete(c, activity);
-      break;
-    case "Announce":
-      await handleAnnounce(c, activity, actor, baseUrl);
-      break;
-    case "Update":
-      await handleUpdate(inboundObjectDependencies(c), activity, actor);
-      break;
-    case "Reject":
-      await handleReject(c, activity, actor);
-      break;
     case "Add":
       await handleAdd(c, activity, recipient, actor);
       break;
@@ -721,18 +732,24 @@ async function dispatchUserActivity(
     case "Block":
       await handleBlock(c, activity, recipient, actor);
       break;
-    case "Flag":
-      await handleFlag(c, activity, actor);
-      break;
-    case "Move":
-      await handleMove(c, activity, actor);
-      break;
-    default:
+    default: {
+      const dispatch = dispatchRecipientIndependentActivity(
+        c,
+        activityType,
+        activity,
+        actor,
+        baseUrl,
+      );
+      if (dispatch) {
+        await dispatch;
+        return;
+      }
       log.warn("Unhandled activity type", {
         event: "ap.activity.unhandled_type",
         activityType,
         actor,
       });
+    }
   }
 }
 
@@ -751,45 +768,31 @@ async function dispatchInstanceActivity(
   actor: string,
   baseUrl: string,
 ): Promise<void> {
-  switch (activityType) {
-    case "Accept":
-      await handleAccept(c, activity, actor);
-      break;
-    case "Delete":
-      await dispatchInboundDelete(c, activity);
-      break;
-    case "Update":
-      await handleUpdate(inboundObjectDependencies(c), activity, actor);
-      break;
-    case "Reject":
-      await handleReject(c, activity, actor);
-      break;
-    case "Flag":
-      await handleFlag(c, activity, actor);
-      break;
-    case "Move":
-      await handleMove(c, activity, actor);
-      break;
-    case "Like":
-      await handleLike(c, activity, actor, baseUrl);
-      break;
-    case "Announce":
-      await handleAnnounce(c, activity, actor, baseUrl);
-      break;
-    case "Undo":
-      // Only Undo(Like|Announce) reaches this path: Undo(Follow|Block) is
-      // object-actor-scoped and is dispatched with its resolved target.
-      // `null` is the honest recipient here, and handleUndo refuses the
-      // follow branch without one.
-      await handleUndo(c, activity, null, actor, baseUrl);
-      break;
-    default:
-      log.error("Instance dispatch reached a non-instance activity type", {
-        event: "ap.activity.instance_dispatch_misroute",
-        activityType,
-        actor,
-      });
+  if (activityType === "Undo") {
+    // Only Undo(Like|Announce) reaches this path: Undo(Follow|Block) is
+    // object-actor-scoped and is dispatched with its resolved target.
+    // `null` is the honest recipient here, and handleUndo refuses the
+    // follow branch without one.
+    await handleUndo(c, activity, null, actor, baseUrl);
+    return;
   }
+
+  const dispatch = dispatchRecipientIndependentActivity(
+    c,
+    activityType,
+    activity,
+    actor,
+    baseUrl,
+  );
+  if (dispatch) {
+    await dispatch;
+    return;
+  }
+  log.error("Instance dispatch reached a non-instance activity type", {
+    event: "ap.activity.instance_dispatch_misroute",
+    activityType,
+    actor,
+  });
 }
 
 // ---------------------------------------------------------------------------
