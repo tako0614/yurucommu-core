@@ -38,18 +38,20 @@ import {
 import {
   computeDeliveryJobId,
   DELIVERY_ENDPOINT_CACHE_TTL_MS,
+  nowIso,
   safeParseIsoTimeMs,
 } from "./transformers.ts";
 import {
   buildDeliverEndpointMessage,
-  buildResolveActorMessage,
   enqueuePendingDeliveryEndpointJobs,
   MAX_RECONCILE_ATTEMPTS,
-  nowIso,
+  upsertDeliveryJob,
+} from "./endpoint-jobs.ts";
+import {
+  buildResolveActorMessage,
   type QueueEnv,
   requireQueue,
   sendQueueMessage,
-  upsertDeliveryJob,
 } from "./queue.ts";
 import { logger } from "../logger.ts";
 import {
