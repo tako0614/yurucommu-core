@@ -14,17 +14,15 @@
 import { eq } from "drizzle-orm";
 import { actorCache } from "../../db/index.ts";
 import type { Database } from "../../db/index.ts";
-import {
-  fetchWithTimeout,
-  isSafeRemoteUrl,
-  signRequest,
-} from "../federation-helpers.ts";
+import { logger } from "./logger.ts";
+import { isSafeRemoteUrl } from "./ssrf.ts";
+import { signRequest } from "./ap-signing.ts";
+import { fetchWithTimeout } from "./federation-fetch.ts";
 import { tryParseRemoteActor } from "./activitypub-validators.ts";
 import {
   cacheRemoteActorDocument,
   getInstanceFetchSignerByDb,
 } from "./activitypub-actor-cache.ts";
-import { logger } from "./logger.ts";
 import { base64ToBytes, bufferToBase64 } from "./base64.ts";
 
 const log = logger.child({ component: "activitypub.inbox" });
