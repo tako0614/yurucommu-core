@@ -12,7 +12,6 @@ import {
   Bulkhead,
   buildReconcileJobMessage,
   DELIVERY_RECONCILE_DELAY_SECONDS,
-  enqueuePendingDeliveryEndpointJobs,
   MAX_RECONCILE_ATTEMPTS,
   nowIso,
   sendQueueMessageRequired,
@@ -22,15 +21,13 @@ import { emitMetric } from "./metrics.ts";
 import { continueEndpointRecovery } from "./endpoint-recovery.ts";
 import {
   deliveryFanoutIntentFromMessage,
-  enqueuePendingDeliveryFanoutJobs,
   failDeliveryFanoutJob,
 } from "./fanout-outbox.ts";
-import { enqueuePendingDeliveryResolutionJobs } from "./resolution-outbox.ts";
 import {
-  enqueuePendingNotificationPushJobs,
   processNotificationPushJob,
   recoverDeadLetteredNotificationPushJob,
 } from "../notification-push.ts";
+import { runOutboxSweep } from "../../runtime/outbox-sweep.ts";
 
 const log = logger.child({ component: "delivery.queue" });
 // Keep the published queue entry's log attribution for unknown batches.
@@ -181,28 +178,12 @@ export async function handleDeliveryQueueBatch(
 
   // Community fanout can create local inbox rows inside this consumer rather
   // than an HTTP request. Flush the same DB-triggered outbox choke point here.
-  try {
-    await enqueuePendingDeliveryFanoutJobs(env);
-    await enqueuePendingDeliveryEndpointJobs(env);
-    await enqueuePendingDeliveryResolutionJobs(env);
-  } catch (error) {
-    log.error("Failed to enqueue durable federation outbox", {
-      event: "delivery.outbox.enqueue_failed",
-      error,
-    });
-  }
-  try {
-    await enqueuePendingNotificationPushJobs(env);
-  } catch (error) {
-    log.error("Failed to enqueue notification push outbox", {
-      event: "notification.push.enqueue_failed",
-      error,
-    });
-  }
-  // Same choke point feeds the realtime stream (federated + fanout inserts).
-  const { sweepRealtimeNotifications } =
-    await import("../../runtime/realtime-hub.ts");
-  await sweepRealtimeNotifications(env);
+  await runOutboxSweep(env, log, async (sweepEnv) => {
+    // Initialize the realtime sweep cursor on first use by the queue.
+    const { sweepRealtimeNotifications } =
+      await import("../../runtime/realtime-hub.ts");
+    await sweepRealtimeNotifications(sweepEnv);
+  });
 }
 
 export async function handleDeliveryDlqBatch(
