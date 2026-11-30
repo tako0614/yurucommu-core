@@ -91,7 +91,6 @@
     "db:studio": "bunx drizzle-kit studio"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.971.0",
     "@libsql/client": "^0.17.0",
     "@takosjp/takosumi-contract": "^1.0.0",
     "better-sqlite3": "^12.4.1",
