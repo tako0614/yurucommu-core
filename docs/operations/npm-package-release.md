@@ -23,7 +23,7 @@ deploy a Worker, service, site, or database.
 
 An npm package administrator must separately add a GitHub Actions trusted
 publisher on **each** package's npm settings. Use organization/user
-`tako0614`, repository `yurucommu-core`, workflow filename
+`takos-inc`, repository `yurucommu-core`, workflow filename
 `npm-package-release.yml` (filename only), environment `npm-release`, and
 allow direct `npm publish` for each connection. Verify both settings before
 the first workflow run. These registry settings cannot be established merely
