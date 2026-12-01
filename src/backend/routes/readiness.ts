@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import type { YurucommuBackendDiscoveryOptionsV1 } from "../../plugin/contract.ts";
 import { MOBILE_PUSH_REGISTRATION_PATH } from "../lib/mobile-contract.ts";
 import { NOTIFICATION_PUSHER_REGISTRATION_PATH } from "../lib/notification-pusher-contract.ts";
 import {
@@ -8,20 +9,10 @@ import {
 } from "../lib/oauth-providers.ts";
 import type { Env, Variables } from "../types.ts";
 
-export interface YurucommuBackendDiscoveryClientV1 {
-  id: string;
-  name: string;
-  defaultEntry: string;
-}
-
-export interface YurucommuBackendDiscoveryOptionsV1 {
-  product?: string;
-  name?: string;
-  serverId?: string;
-  serverName?: string;
-  clients?: YurucommuBackendDiscoveryClientV1[];
-  capabilities?: string[];
-}
+export type {
+  YurucommuBackendDiscoveryClientV1,
+  YurucommuBackendDiscoveryOptionsV1,
+} from "../../plugin/contract.ts";
 
 const DEFAULT_DISCOVERY_OPTIONS = {
   product: "yurucommu",
