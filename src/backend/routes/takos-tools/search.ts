@@ -13,7 +13,7 @@ import { NO_AUDIENCE_PREDICATE } from "../../lib/community-visibility.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
 import { extractHashtags } from "../posts/transformers.ts";
-import { postContentSearchPredicate } from "../search.ts";
+import { postContentSearchPredicate } from "../../lib/post-content-search.ts";
 import {
   ACTOR_SUMMARY_COLUMNS,
   errNotFound,
