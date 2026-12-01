@@ -5,32 +5,23 @@
  *          yurucommu_like_post, yurucommu_bookmark_post
  */
 
-import { and, eq, gt, or } from "drizzle-orm";
-import { sql } from "drizzle-orm";
-import {
-  actors,
-  bookmarks,
-  objects,
-  runBatch,
-  type D1Statement,
-} from "../../../db/index.ts";
+import { and, eq, or } from "drizzle-orm";
+import { bookmarks, objects, runBatch } from "../../../db/index.ts";
 import { objectApId } from "../../federation-helpers.ts";
 import {
   actorIsBlockedBy,
   canViewerReadObjectFull,
 } from "../../lib/post-visibility.ts";
-import {
-  prepareObjectDeleteCascade,
-  purgeMediaBlobDeletionJobs,
-} from "../../lib/object-delete-cascade.ts";
+import { purgeMediaBlobDeletionJobs } from "../../lib/object-delete-cascade.ts";
 import {
   MAX_POST_CONTENT_LENGTH,
   normalizeVisibility,
 } from "../posts/transformers.ts";
+import { prepareCreatedPostFederation } from "../posts/federation.ts";
 import {
-  prepareCreatedPostFederation,
-  prepareDeletedPostFederation,
-} from "../posts/federation.ts";
+  buildPostDeletionBatch,
+  preparePostDeletion,
+} from "../posts/delete-mutation.ts";
 import { setPostLike } from "../../lib/post-like-mutation.ts";
 import { preparePostInsertStatements } from "../../lib/post-insert.ts";
 import {
@@ -212,56 +203,21 @@ export async function handleDeletePost(
     );
   }
 
-  const [cascade, preparedFederation] = await Promise.all([
-    prepareObjectDeleteCascade(db, post.apId, c.env.MEDIA),
-    prepareDeletedPostFederation({
-      db,
-      env: c.env,
-      actorApId: actor.ap_id,
-      post,
-    }),
-  ]);
-
-  // #COUNTER-SYM: gate the decrement on the object STILL existing (correlated
-  // EXISTS) and run it BEFORE the delete, so two concurrent/retried deletes of
-  // the same post can't double-decrement postCount — the second batch's EXISTS
-  // is false (the first already deleted the row) → its -1 matches 0 rows. gt(>0)
-  // guards underflow. Mirrors the canonical web delete path (posts/routes.ts).
-  const objectExists = sql`EXISTS (SELECT 1 FROM ${objects} WHERE ${objects.apId} = ${post.apId})`;
-  const ops: D1Statement[] = [...cascade.statements];
-  // Direct messages never increment postCount, so their deletion must not
-  // decrement it. This keeps the tool path symmetric with canonical post/DM
-  // creation and deletion.
-  if (post.visibility !== "direct") {
-    ops.push(
-      db
-        .update(actors)
-        .set({ postCount: sql`${actors.postCount} - 1` })
-        .where(
-          and(
-            eq(actors.apId, actor.ap_id),
-            gt(actors.postCount, 0),
-            objectExists,
-          ),
-        ) as D1Statement,
-    );
-  }
-  ops.push(...preparedFederation.statements);
-  ops.push(
-    db.delete(objects).where(eq(objects.apId, post.apId)) as D1Statement,
+  const [cascade, preparedFederation] = await preparePostDeletion(
+    db,
+    c,
+    actor,
+    post,
   );
-  if (post.inReplyTo) {
-    const parentId = post.inReplyTo;
-    ops.push(
-      db
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parentId})`,
-        })
-        .where(eq(objects.apId, parentId)) as D1Statement,
-    );
-  }
-  await runBatch(db, ops as [D1Statement, ...D1Statement[]]);
+  const ops = buildPostDeletionBatch(
+    db,
+    actor,
+    post,
+    cascade,
+    preparedFederation,
+    "deferred",
+  );
+  await runBatch(db, ops);
 
   // The irreversible external delete is last: failure leaks a blob instead of
   // leaving a live post whose media has already been destroyed.
