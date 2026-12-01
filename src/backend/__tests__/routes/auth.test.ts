@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 
 import { FakeTime } from "#test/time";
@@ -376,6 +376,67 @@ test("mobile bearer logout revokes the host session", async () => {
   expect(logout.res.status).toBe(200);
   expect(logout.body).toEqual({ success: true });
   expect(await db.select().from(sessions)).toHaveLength(0);
+});
+
+test("OAuth token transport failure returns to login without creating a session or reusing the code", async () => {
+  const origin = "https://yuru.test";
+  const issuer = "https://accounts.test";
+  const { app, env, db } = await createAuthTestApp(
+    "",
+    {
+      APP_URL: origin,
+      OIDC_ISSUER_URL: issuer,
+      OIDC_CLIENT_ID: "client",
+    },
+    { existingOwner: false },
+  );
+  const login = await app.fetch(
+    new Request(`${origin}/api/auth/login/takos`),
+    env,
+  );
+  expect(login.status).toBe(302);
+  const authorization = new URL(login.headers.get("location")!);
+  expect(authorization.origin).toBe(issuer);
+  const state = authorization.searchParams.get("state");
+  const nonceCookie = login.headers.get("set-cookie")?.split(";")[0];
+  expect(state).toBeTruthy();
+  expect(nonceCookie).toStartWith("oauth_nonce=");
+  const callback = new URL("/api/auth/callback/takos", origin);
+  callback.search = new URLSearchParams({
+    code: "test-code",
+    state: state!,
+  }).toString();
+  const complete = () =>
+    app.fetch(
+      new Request(callback, { headers: { cookie: nonceCookie! } }),
+      env,
+    );
+  const exchange = spyOn(globalThis, "fetch").mockRejectedValue(
+    new DOMException("The operation was aborted.", "AbortError"),
+  );
+  try {
+    const failed = await complete();
+    expect(failed.status).toBe(302);
+    expect(failed.headers.get("location")).toBe(
+      "/?error=token_exchange_failed",
+    );
+    expect(
+      failed.headers
+        .getSetCookie()
+        .some((cookie) => cookie.startsWith("session=")),
+    ).toBe(false);
+    const replayed = await complete();
+    expect(replayed.headers.get("location")).toBe("/?error=invalid_state");
+    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(exchange).toHaveBeenCalledWith(
+      `${issuer}/oauth/token`,
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(await db.select().from(actors)).toHaveLength(0);
+    expect(await db.select().from(sessions)).toHaveLength(0);
+  } finally {
+    exchange.mockRestore();
+  }
 });
 
 /** Helper: assert value is not null */
