@@ -6,7 +6,6 @@ import {
   gt,
   inArray,
   isNull,
-  like,
   notExists,
   or,
   sql,
@@ -30,6 +29,10 @@ import {
   notDeleted,
   objects,
 } from "../../db/index.ts";
+import {
+  literalSearchContains,
+  postContentSearchPredicate,
+} from "../lib/post-content-search.ts";
 import { parseWebFinger } from "../lib/activitypub-validators.ts";
 import { cacheRemoteActorDocument } from "../lib/activitypub-actor-cache.ts";
 import { logger } from "../lib/logger.ts";
@@ -178,43 +181,7 @@ const HASHTAG_SEARCH_SCAN_CAP = 1000;
 // slice. Generous for a single-user instance; bounds the in-memory merge.
 const ACTOR_SEARCH_SCAN_CAP = 200;
 
-// Trigram FTS5 indexes 3-grams, so it cannot match a query shorter than 3 chars.
-const FTS_MIN_QUERY_LEN = 3;
-
-/**
- * Post-content search predicate (used by GET /search/posts).
- *
- * For queries >= 3 chars, match via the `objects_fts` trigram index (migration
- * 0012) — an indexed substring search that works for Japanese, which the default
- * tokenizer cannot segment. The user input is wrapped as an FTS5 phrase (double
- * quoted, internal quotes doubled) so it is treated as a LITERAL substring rather
- * than FTS query syntax (a stray `"` or `*` would otherwise change the match or
- * error). Shorter queries fall back to LIKE since trigram cannot index them.
- *
- * The caller AND-s this with `publicSearchableWhere`, so visibility/audience
- * gating still applies on top of the match (no private-post leak).
- */
-function likeContains(column: Parameters<typeof like>[0], value: string) {
-  // Match with instr() (a LITERAL substring search), lowercased for the same
-  // ASCII case-insensitivity LIKE gives — NOT `LIKE '%...%'`: a long search term
-  // (>~48 chars) trips D1's LIKE pattern-complexity limit (SQLITE_ERROR 7500).
-  // instr() has no wildcards (so a user's literal `%`/`_` matches literally,
-  // which is what search wants) and no length limit.
-  return sql`instr(lower(${column}), lower(${value})) > 0`;
-}
-
-export function postContentSearchPredicate(query: string) {
-  // Count CODEPOINTS, not UTF-16 units: the trigram tokenizer needs >=3
-  // codepoints to form a single trigram, but `query.length` counts UTF-16 units,
-  // so a 2-emoji query ("🦀🦀") has .length 4 yet only 2 codepoints — it would
-  // route to FTS MATCH, form ZERO trigrams, and silently match nothing. Use the
-  // codepoint count so 1-2 codepoint queries fall back to instr() which matches.
-  if ([...query].length < FTS_MIN_QUERY_LEN) {
-    return likeContains(objects.content, query);
-  }
-  const phrase = '"' + query.replace(/"/g, '""') + '"';
-  return sql`objects.rowid IN (SELECT rowid FROM objects_fts WHERE objects_fts MATCH ${phrase})`;
-}
+export { postContentSearchPredicate };
 
 /** Load the set of post AP IDs that a given actor has liked. */
 async function loadLikedPostIds(
@@ -357,8 +324,8 @@ search.get("/actors", async (c) => {
           // takos-tools searchUsers + getUserProfile gates.
           eq(actors.isPrivate, 0),
           or(
-            likeContains(actors.preferredUsername, query),
-            likeContains(actors.name, query),
+            literalSearchContains(actors.preferredUsername, query),
+            literalSearchContains(actors.name, query),
           ),
         ),
       )
@@ -380,8 +347,8 @@ search.get("/actors", async (c) => {
       .where(
         and(
           or(
-            likeContains(actorCache.preferredUsername, query),
-            likeContains(actorCache.name, query),
+            literalSearchContains(actorCache.preferredUsername, query),
+            literalSearchContains(actorCache.name, query),
           ),
           // Local policy/metadata remains authoritative even when a stale
           // cached copy would otherwise reintroduce a private/deleted actor.
