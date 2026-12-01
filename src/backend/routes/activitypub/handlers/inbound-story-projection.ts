@@ -1,4 +1,4 @@
-import { isSafeRemoteUrl } from "../../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../../../lib/ssrf.ts";
 import { MAX_ATTACHMENTS_JSON_LENGTH } from "../../../lib/attachments.ts";
 import type { Activity, ActivityObject } from "../inbox-types.ts";
 

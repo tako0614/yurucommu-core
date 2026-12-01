@@ -1,4 +1,4 @@
-import { isSafeRemoteUrl } from "../../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../../../lib/ssrf.ts";
 
 export const MAX_INBOUND_REPLY_TARGET_LENGTH = 2048;
 
