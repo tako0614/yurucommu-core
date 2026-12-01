@@ -32,6 +32,16 @@ export function addressesPublic(addresses: readonly string[]): boolean {
   return addresses.some((address) => PUBLIC_COLLECTION.has(address));
 }
 
+/** Select specific recipients in first-seen order, excluding collection reach. */
+export function specificInboundRecipients(
+  addresses: Iterable<string>,
+): string[] {
+  return [...new Set(addresses)].filter(
+    (address) =>
+      !PUBLIC_COLLECTION.has(address) && !address.endsWith("/followers"),
+  );
+}
+
 /**
  * Validate one complete inbound addressing projection without truncation.
  *

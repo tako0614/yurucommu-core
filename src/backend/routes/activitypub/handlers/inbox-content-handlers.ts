@@ -40,6 +40,7 @@ import { runBatch } from "../../../../db/d1-write.ts";
 import {
   addressesPublic,
   collectBoundedInboundAddresses,
+  specificInboundRecipients,
 } from "../inbound-addressing.ts";
 import { upsertActivityAndNotify } from "./inbox-shared-helpers.ts";
 import { normalizeInboundTimestamp } from "./inbound-timestamp.ts";
@@ -329,15 +330,11 @@ function allNoteAddresses(addressing: NoteAddressing): string[] {
  * the public to_json/cc_json projections.
  */
 function specificRecipientAddresses(addressing: NoteAddressing): string[] {
-  return [...new Set(allNoteAddresses(addressing))].filter(
-    (address) => !addressesPublic([address]) && !address.endsWith("/followers"),
-  );
+  return specificInboundRecipients(allNoteAddresses(addressing));
 }
 
 function hiddenRecipientAddresses(addressing: NoteAddressing): string[] {
-  return [...new Set([...addressing.bto, ...addressing.bcc])].filter(
-    (address) => !addressesPublic([address]) && !address.endsWith("/followers"),
-  );
+  return specificInboundRecipients([...addressing.bto, ...addressing.bcc]);
 }
 
 /**
