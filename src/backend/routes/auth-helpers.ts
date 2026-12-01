@@ -865,6 +865,15 @@ export async function exchangeOAuthToken(
     }
 
     return (await res.json()) as OAuthTokens;
+  } catch {
+    log.error("Token exchange did not return a usable response", {
+      event: "auth.oauth.token_exchange_failed",
+      provider: providerId,
+      error_kind: controller.signal.aborted
+        ? "timeout"
+        : "upstream_response_error",
+    });
+    return null;
   } finally {
     clearTimeout(timer);
   }
