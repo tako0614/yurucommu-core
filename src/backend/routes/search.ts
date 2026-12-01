@@ -208,10 +208,20 @@ async function loadLikedPostIds(
   return liked;
 }
 
+const searchPostFields = {
+  apId: objects.apId,
+  attributedTo: objects.attributedTo,
+  content: objects.content,
+  summary: objects.summary,
+  published: objects.published,
+  likeCount: objects.likeCount,
+};
+
 type PostRow = {
   apId: string;
   attributedTo: string;
   content: string;
+  summary: string | null;
   published: string | null;
   likeCount: number;
 };
@@ -231,6 +241,7 @@ function formatPost(
     icon_url: string | null;
   };
   content: string;
+  summary: string | null;
   published: string | null;
   like_count: number;
   liked: boolean;
@@ -246,6 +257,7 @@ function formatPost(
       icon_url: author?.iconUrl ?? null,
     },
     content: post.content,
+    summary: post.summary,
     published: post.published,
     like_count: post.likeCount,
     liked: likedPostIds.has(post.apId),
@@ -453,13 +465,7 @@ search.get("/posts", async (c) => {
 
   // Fetch one extra past the page to report has_more without a COUNT.
   const rows = await db
-    .select({
-      apId: objects.apId,
-      attributedTo: objects.attributedTo,
-      content: objects.content,
-      published: objects.published,
-      likeCount: objects.likeCount,
-    })
+    .select(searchPostFields)
     .from(objects)
     .where(
       publicSearchableWhere(
@@ -630,13 +636,7 @@ search.get("/hashtag/:tag", async (c) => {
   // order; pagination + total are computed on the exact-matched set so they stay
   // consistent. Content-based, so federated posts (no tags_json) are covered.
   const candidates = await db
-    .select({
-      apId: objects.apId,
-      attributedTo: objects.attributedTo,
-      content: objects.content,
-      published: objects.published,
-      likeCount: objects.likeCount,
-    })
+    .select(searchPostFields)
     .from(objects)
     .where(postWhere)
     .orderBy(...postOrderByDrizzle(sort))
