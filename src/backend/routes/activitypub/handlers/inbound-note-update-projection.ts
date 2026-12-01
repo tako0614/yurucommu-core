@@ -35,6 +35,7 @@ import {
 import {
   addressesPublic,
   collectBoundedInboundAddresses,
+  specificInboundRecipients,
 } from "../inbound-addressing.ts";
 import type { ActivityObject } from "../inbox-types.ts";
 import {
@@ -99,14 +100,12 @@ export function noteVisibility(
 export function noteSpecificRecipients(
   addressing: NonNullable<AdmittedNotePatch["addressing"]>,
 ): string[] {
-  return [
-    ...new Set([
-      ...addressing.to,
-      ...addressing.cc,
-      ...addressing.bto,
-      ...addressing.bcc,
-    ]),
-  ].filter((a) => !addressesPublic([a]) && !a.endsWith("/followers"));
+  return specificInboundRecipients([
+    ...addressing.to,
+    ...addressing.cc,
+    ...addressing.bto,
+    ...addressing.bcc,
+  ]);
 }
 
 /** Preserve absence versus explicit clearing before a signed event is admitted. */
