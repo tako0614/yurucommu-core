@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
  */
 
 import { Hono } from "hono";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { createClient } from "@libsql/client";
 
@@ -217,4 +217,28 @@ test("a short astral (emoji) query falls back to instr() and matches", async () 
   const app = appFor(db);
 
   expect(await searchPosts(app, "🦀🦀")).toEqual(["I posted 🦀🦀 about rust"]);
+});
+
+test("keyword and hashtag searches preserve the content warning of each post", async () => {
+  const db = await freshDb();
+  const author = await insertLocalActor(db, "alice");
+  const warned = await insertPost(db, author, "warned", "spoiler #playoffs");
+  const ordinary = await insertPost(db, author, "ordinary", "scores #playoffs");
+  await db
+    .update(objects)
+    .set({ summary: "Match spoilers" })
+    .where(eq(objects.apId, warned));
+
+  const app = appFor(db);
+  for (const path of ["/search/posts?q=playoffs", "/search/hashtag/playoffs"]) {
+    const response = await app.request(APP_URL + path);
+    expect(response.status).toBe(200);
+    const { posts } = (await response.json()) as {
+      posts: { ap_id: string; summary: string | null }[];
+    };
+    const summaries = Object.fromEntries(
+      posts.map((post) => [post.ap_id, post.summary]),
+    );
+    expect(summaries).toEqual({ [warned]: "Match spoilers", [ordinary]: null });
+  }
 });
