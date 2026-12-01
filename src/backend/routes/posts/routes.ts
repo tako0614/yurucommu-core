@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { mediaReferenceError } from "../../lib/errors.ts";
 import {
-  actors,
   follows,
   objectRecipients,
   objects,
@@ -9,7 +8,7 @@ import {
   type D1Statement,
 } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor, Env, Variables } from "../../types.ts";
 import {
   activityApId,
@@ -36,10 +35,7 @@ import {
   resolveAuthorWithCache,
   toPostRow,
 } from "./queries.ts";
-import {
-  prepareObjectDeleteCascade,
-  purgeMediaBlobDeletionJobs,
-} from "../../lib/object-delete-cascade.ts";
+import { purgeMediaBlobDeletionJobs } from "../../lib/object-delete-cascade.ts";
 import {
   deriveContentTags,
   validateContentEdit,
@@ -60,10 +56,11 @@ import {
 } from "../../lib/post-visibility.ts";
 import { logger } from "../../lib/logger.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
+import { prepareCreatedPostFederation } from "./federation.ts";
 import {
-  prepareCreatedPostFederation,
-  prepareDeletedPostFederation,
-} from "./federation.ts";
+  buildPostDeletionBatch,
+  preparePostDeletion,
+} from "./delete-mutation.ts";
 
 const log = logger.child({ component: "posts.routes" });
 
@@ -648,54 +645,21 @@ posts.delete("/:id", async (c) => {
     return c.json({ error: "Forbidden" }, 403);
   }
 
-  const [cascade, preparedFederation] = await Promise.all([
-    prepareObjectDeleteCascade(db, post.apId, c.env.MEDIA),
-    prepareDeletedPostFederation({
-      db,
-      env: c.env,
-      actorApId: actor.ap_id,
-      post,
-    }),
-  ]);
-
-  // Co-commit the object delete + author postCount-- + parent replyCount in ONE
-  // batch (mirrors the federated handleDelete): a crash between separate
-  // autocommits would otherwise leave the row gone with an un-decremented
-  // postCount (permanent over-count, no recovery). postCount-- is guarded by
-  // gt>0 (underflow) + EXISTS(object) so it fires exactly once; the parent
-  // replyCount is RECOMPUTED from COUNT(*) after the delete — exact + idempotent.
-  const objectExists = sql`EXISTS (SELECT 1 FROM ${objects} WHERE ${objects.apId} = ${post.apId})`;
-  const decPostCount = db
-    .update(actors)
-    .set({ postCount: sql`${actors.postCount} - 1` })
-    .where(
-      and(eq(actors.apId, actor.ap_id), gt(actors.postCount, 0), objectExists),
-    ) as D1Statement;
-  const deleteObject = db
-    .delete(objects)
-    .where(eq(objects.apId, post.apId)) as D1Statement;
-  // DM notes (`visibility="direct"`, created by createDmNote) are NOT counted in
-  // postCount on send, so deleting one here must NOT decrement it — otherwise a
-  // DM deleted through this generic endpoint (the dedicated DELETE
-  // /dm/messages/:id correctly skips the count) under-counts the author's
-  // postCount (floored at 0). Keep create/delete symmetric: only regular posts
-  // (which incremented) decrement.
-  const ops: D1Statement[] = [...cascade.statements];
-  if (post.visibility !== "direct") ops.push(decPostCount);
-  ops.push(...preparedFederation.statements);
-  ops.push(deleteObject);
-  if (post.inReplyTo) {
-    const parentId = post.inReplyTo;
-    ops.push(
-      db
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parentId})`,
-        })
-        .where(eq(objects.apId, parentId)) as D1Statement,
-    );
-  }
-  await runBatch(db, ops as [D1Statement, ...D1Statement[]]);
+  const [cascade, preparedFederation] = await preparePostDeletion(
+    db,
+    c,
+    actor,
+    post,
+  );
+  const ops = buildPostDeletionBatch(
+    db,
+    actor,
+    post,
+    cascade,
+    preparedFederation,
+    "eager",
+  );
+  await runBatch(db, ops);
 
   // Irreversible R2 purge LAST — only now that the objects row is gone. A
   // failure here degrades to a leaked blob, not a live post with a deleted blob.
