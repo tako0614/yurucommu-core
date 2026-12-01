@@ -67,6 +67,14 @@ const KNOWN_OAUTH_ERRORS = new Set([
 
 const auth = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+function oauthStateUnavailable(operation: "save" | "read" | "retire"): string {
+  log.warn("OAuth login state is unavailable", {
+    event: "auth.oauth.state_unavailable",
+    operation,
+  });
+  return "/?error=temporarily_unavailable";
+}
+
 // Maximum number of sub-accounts a single instance owner may mint, capping
 // abuse even from the legitimate owner session (#23).
 const MAX_SUB_ACCOUNTS = 20;
@@ -367,12 +375,16 @@ auth.get("/login/:provider", async (c) => {
   const codeChallenge = await generateCodeChallenge(codeVerifier);
 
   const nonce = generateNonce();
-  await saveOAuthState(c.env.KV, state, {
-    provider: providerId,
-    codeVerifier,
-    createdAt: Date.now(),
-    nonce,
-  });
+  try {
+    await saveOAuthState(c.env.KV, state, {
+      provider: providerId,
+      codeVerifier,
+      createdAt: Date.now(),
+      nonce,
+    });
+  } catch {
+    return c.redirect(oauthStateUnavailable("save"));
+  }
   // Bind OAuth state to this browser session to prevent login CSRF (Issue 107).
   // Secure unless served over explicit http:// (see the session cookie).
   setCookie(c, "oauth_nonce", nonce, {
@@ -430,22 +442,26 @@ auth.get("/callback/:provider", async (c) => {
     return c.redirect("/?error=missing_params");
   }
 
-  const storedState = await getOAuthState(c.env.KV, state);
+  let storedState;
+  try {
+    storedState = await getOAuthState(c.env.KV, state);
+  } catch {
+    return c.redirect(oauthStateUnavailable("read"));
+  }
   if (!storedState) return c.redirect("/?error=invalid_state");
   if (storedState.provider !== providerId) {
     return c.redirect("/?error=provider_mismatch");
   }
   // Verify browser-session binding nonce to prevent login CSRF (Issue 107).
-  if (storedState.nonce) {
-    const cookieNonce = getCookie(c, "oauth_nonce");
-    if (!cookieNonce || cookieNonce !== storedState.nonce) {
-      await deleteOAuthState(c.env.KV, state);
-      deleteCookie(c, "oauth_nonce");
-      return c.redirect("/?error=csrf_check_failed");
-    }
+  const nonceMismatch =
+    storedState.nonce && getCookie(c, "oauth_nonce") !== storedState.nonce;
+  try {
+    await deleteOAuthState(c.env.KV, state);
+  } catch {
+    return c.redirect(oauthStateUnavailable("retire"));
   }
-  await deleteOAuthState(c.env.KV, state);
   deleteCookie(c, "oauth_nonce");
+  if (nonceMismatch) return c.redirect("/?error=csrf_check_failed");
 
   const provider = getProvider(c.env, providerId);
   if (!provider) return c.redirect("/?error=unknown_provider");

@@ -439,6 +439,70 @@ test("OAuth token transport failure returns to login without creating a session 
   }
 });
 
+test.each(["put", "get", "delete"] as const)(
+  "an OAuth state %s failure returns to sign-in without exchanging the code",
+  async (operation) => {
+    const origin = "https://yuru.test";
+    const issuer = "https://accounts.test";
+    const kv = new MockKVNamespace();
+    const { app, env, db } = await createAuthTestApp(
+      "",
+      {
+        KV: kv,
+        APP_URL: origin,
+        OIDC_ISSUER_URL: issuer,
+        OIDC_CLIENT_ID: "client",
+      },
+      { existingOwner: false },
+    );
+    const start = () =>
+      app.fetch(new Request(`${origin}/api/auth/login/takos`), env);
+    const started = operation === "put" ? undefined : await start();
+    const exchange = spyOn(globalThis, "fetch").mockRejectedValue(
+      new Error("unexpected outside request"),
+    );
+    const storage = spyOn(kv, operation).mockRejectedValue(
+      new Error("private storage diagnostic"),
+    );
+    try {
+      let result: Response;
+      if (started) {
+        expect(started.status).toBe(302);
+        const authorize = new URL(started.headers.get("location")!);
+        const nonce = started.headers.get("set-cookie")?.split(";")[0];
+        expect(nonce).toStartWith("oauth_nonce=");
+        const callback = new URL("/api/auth/callback/takos", origin);
+        callback.search = new URLSearchParams({
+          code: "test-code",
+          state: authorize.searchParams.get("state")!,
+        }).toString();
+        result = await app.fetch(
+          new Request(callback, { headers: { cookie: nonce! } }),
+          env,
+        );
+      } else {
+        result = await start();
+      }
+      expect(result.status).toBe(302);
+      expect(result.headers.get("location")).toBe(
+        "/?error=temporarily_unavailable",
+      );
+      expect(result.headers.getSetCookie()).toHaveLength(0);
+      expect(await result.text()).not.toContain("private storage diagnostic");
+      expect(exchange).not.toHaveBeenCalled();
+      expect(await db.select().from(actors)).toHaveLength(0);
+      expect(await db.select().from(sessions)).toHaveLength(0);
+    } finally {
+      storage.mockRestore();
+      exchange.mockRestore();
+    }
+    const fresh = await start();
+    expect(fresh.status).toBe(302);
+    expect(new URL(fresh.headers.get("location")!).origin).toBe(issuer);
+    expect(fresh.headers.get("set-cookie")).toStartWith("oauth_nonce=");
+  },
+);
+
 /** Helper: assert value is not null */
 function assert_not_null<T>(value: T | null): asserts value is T {
   if (value === null) {
