@@ -100,7 +100,7 @@ export {
 export type {
   YurucommuBackendDiscoveryClientV1,
   YurucommuBackendDiscoveryOptionsV1,
-} from "./routes/readiness.ts";
+} from "../plugin/contract.ts";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
