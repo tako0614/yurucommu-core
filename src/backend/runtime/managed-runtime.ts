@@ -13,6 +13,11 @@ import {
   type ManagedRuntimeConnectionMaterialization,
 } from "@takosjp/takosumi-contract/managed-runtime-connections";
 
+import {
+  ManagedRuntimeGatewayError,
+  readBoundedGatewayResponse,
+  type ManagedRuntimeGateway,
+} from "./managed-gateway.ts";
 import { httpEtagOf } from "./shared.ts";
 import type {
   IKeyValueStore,
@@ -31,20 +36,10 @@ const DEFAULT_MAX_GATEWAY_RESPONSE_BYTES = 16 * 1024;
 const DEFAULT_MAX_VALUE_RESPONSE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_MAX_OBJECT_RESPONSE_BYTES = 16 * 1024 * 1024;
 
-export interface ManagedRuntimeGateway {
-  fetch(request: Request): Promise<Response>;
-}
-
-export class ManagedRuntimeGatewayError extends Error {
-  constructor(
-    readonly code: string,
-    readonly status: number,
-    readonly retryable: boolean,
-  ) {
-    super(code);
-    this.name = "ManagedRuntimeGatewayError";
-  }
-}
+export {
+  ManagedRuntimeGatewayError,
+  type ManagedRuntimeGateway,
+} from "./managed-gateway.ts";
 
 export interface ManagedRuntimeQueueProducerOptions {
   readonly materialization: unknown;
@@ -190,9 +185,10 @@ class ManagedRuntimeQueueProducer<T> implements IQueueProducer<T> {
   }
 
   private async sendRequest(request: Request): Promise<void> {
-    const response = await boundedResponse(
+    const response = await readBoundedGatewayResponse(
       await this.options.gateway.fetch(request),
       this.options.maxResponseBytes,
+      "managed_runtime_response_too_large",
     );
     const failure = await managedRuntimeGatewayFailure(response.clone());
     if (failure) {
@@ -526,7 +522,11 @@ async function checkedResponse(
   response: Response,
   maxBytes: number,
 ): Promise<Response> {
-  const bounded = await boundedResponse(response, maxBytes);
+  const bounded = await readBoundedGatewayResponse(
+    response,
+    maxBytes,
+    "managed_runtime_response_too_large",
+  );
   const failure = await managedRuntimeGatewayFailure(bounded.clone());
   if (failure) {
     throw new ManagedRuntimeGatewayError(
@@ -558,63 +558,4 @@ function assertResponseLimit(value: number): void {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new TypeError("managed_runtime_response_limit_invalid");
   }
-}
-
-async function boundedResponse(
-  response: Response,
-  maxBytes: number,
-): Promise<Response> {
-  const declaredLength = response.headers.get("content-length");
-  if (
-    declaredLength !== null &&
-    (!/^\d+$/u.test(declaredLength) || Number(declaredLength) > maxBytes)
-  ) {
-    throw new ManagedRuntimeGatewayError(
-      "managed_runtime_response_too_large",
-      502,
-      false,
-    );
-  }
-
-  const reader = response.body?.getReader();
-  if (!reader) {
-    return new Response(null, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    });
-  }
-
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel("managed_runtime_response_too_large");
-        throw new ManagedRuntimeGatewayError(
-          "managed_runtime_response_too_large",
-          502,
-          false,
-        );
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
 }

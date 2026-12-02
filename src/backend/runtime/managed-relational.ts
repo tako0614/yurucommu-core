@@ -15,8 +15,11 @@ import {
 } from "drizzle-orm/sqlite-proxy";
 
 import * as schema from "../../db/schema.ts";
-import { ManagedRuntimeGatewayError } from "./managed-runtime.ts";
-import type { ManagedRuntimeGateway } from "./managed-runtime.ts";
+import {
+  ManagedRuntimeGatewayError,
+  readBoundedGatewayResponse,
+  type ManagedRuntimeGateway,
+} from "./managed-gateway.ts";
 import {
   positionalRow,
   rewriteProjection,
@@ -83,9 +86,10 @@ export function createManagedRelationalDatabase(
       statements: prepared.map((entry) => entry.statement),
       idempotencyKey: idempotencyKey(),
     });
-    const response = await boundedResponse(
+    const response = await readBoundedGatewayResponse(
       await options.gateway.fetch(request),
       maxResponseBytes,
+      "managed_relational_response_too_large",
     );
     if (!response.ok) {
       const value = (await response.json().catch(() => undefined)) as unknown;
@@ -181,62 +185,6 @@ function relationalParameter(value: unknown): ManagedRelationalParameter {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "boolean") return value ? 1 : 0;
   throw new TypeError("managed_relational_parameter_unsupported");
-}
-
-async function boundedResponse(
-  response: Response,
-  maxBytes: number,
-): Promise<Response> {
-  const declaredLength = response.headers.get("content-length");
-  if (
-    declaredLength !== null &&
-    (!/^\d+$/u.test(declaredLength) || Number(declaredLength) > maxBytes)
-  ) {
-    throw new ManagedRuntimeGatewayError(
-      "managed_relational_response_too_large",
-      502,
-      false,
-    );
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    return new Response(null, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    });
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel("managed_relational_response_too_large");
-        throw new ManagedRuntimeGatewayError(
-          "managed_relational_response_too_large",
-          502,
-          false,
-        );
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
