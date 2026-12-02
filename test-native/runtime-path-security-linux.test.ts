@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BunStorage } from "../src/backend/runtime/bun.ts";
+import { BunStorage } from "../src/backend/runtime/bun-storage.ts";
 
 // These real kernel probes run through bun run check:native:linux-procfs,
 // whose prerequisites must pass before this unconditional suite starts.
