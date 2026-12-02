@@ -8,9 +8,9 @@ import {
 } from "../../routes/activitypub/handlers/inbox-interaction-handlers.ts";
 import type {
   Activity,
-  ActivityContext,
+  InboundDatabaseAccess,
 } from "../../routes/activitypub/inbox-types.ts";
-import type { actors } from "../../../db/index.ts";
+import type { actors, Database } from "../../../db/index.ts";
 
 type ActorRow = typeof actors.$inferSelect;
 
@@ -155,10 +155,8 @@ function createMockDb(options: {
 
 function createMockContext(
   db: ReturnType<typeof createMockDb>["db"],
-): ActivityContext {
-  return {
-    get: (key: string) => (key === "db" ? db : null),
-  } as unknown as ActivityContext;
+): InboundDatabaseAccess {
+  return { getDb: () => db as unknown as Database };
 }
 
 const RECIPIENT = "https://local.example/ap/users/alice";

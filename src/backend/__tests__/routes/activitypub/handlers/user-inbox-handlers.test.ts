@@ -8,7 +8,7 @@ import {
 } from "../../../../routes/activitypub/handlers/user-inbox-handlers.ts";
 import type {
   Activity,
-  ActivityContext,
+  InboundDatabaseAccess,
 } from "../../../../routes/activitypub/inbox-types.ts";
 import {
   actors,
@@ -23,6 +23,7 @@ import {
   activities,
   inbox,
   inboundActivityClaims,
+  type Database,
 } from "../../../../../db/index.ts";
 import { createTestDb } from "../../../helpers/d1-semantics.ts";
 
@@ -143,19 +144,10 @@ function createMockDb(options: {
   return { db, callTracker };
 }
 
-/**
- * Creates a mock ActivityContext whose `get('db')` returns the given mock db.
- */
 function createMockContext(
   db: ReturnType<typeof createMockDb>["db"],
-): ActivityContext {
-  return {
-    get: (key: string) => {
-      if (key === "db") return db;
-      return null;
-    },
-    env: {},
-  } as unknown as ActivityContext;
+): InboundDatabaseAccess {
+  return { getDb: () => db as unknown as Database };
 }
 
 test("userInboxHandlers hardening - handleLike writes like/count/inbox in a single transaction", async () => {

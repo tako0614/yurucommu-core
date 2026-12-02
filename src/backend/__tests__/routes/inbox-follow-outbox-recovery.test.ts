@@ -10,12 +10,10 @@ import {
   inbox,
 } from "../../../db/index.ts";
 import { acceptRetainedFollowDirection } from "../../lib/follow-edge-mutations.ts";
+import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import { handleFollow } from "../../routes/activitypub/handlers/inbox-follow-handlers.ts";
 import { internalInboundActivityId } from "../../routes/activitypub/inbound-activity-identity.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";
@@ -60,22 +58,24 @@ async function fixture(options: { private?: boolean; local?: boolean } = {}) {
       queued.push(...messages.map((message) => message.body));
     },
   };
-  const c = {
-    get: (key: string) => (key === "db" ? db : null),
-    env: {
-      APP_URL,
-      DB_INSTANCE: db,
-      DELIVERY_QUEUE: queue,
-      DELIVERY_DLQ: queue,
-    },
-  } as unknown as ActivityContext;
+  const env = {
+    APP_URL,
+    DB_INSTANCE: db,
+    DELIVERY_QUEUE: queue,
+    DELIVERY_DLQ: queue,
+  } as unknown as Parameters<typeof enqueueDeliveryToActor>[0];
+  const dependencies: Parameters<typeof handleFollow>[0] = {
+    getDb: () => db,
+    enqueueAccept: (activityId, recipientActorApId) =>
+      enqueueDeliveryToActor(env, activityId, recipientActorApId),
+  };
   const dispatch = (
     id = LEDGER_ID,
     sourceId = SOURCE_ID,
     verifiedFollower = follower,
   ) =>
     handleFollow(
-      c,
+      dependencies,
       {
         id,
         type: "Follow",

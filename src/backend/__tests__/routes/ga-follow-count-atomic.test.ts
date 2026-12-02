@@ -11,10 +11,8 @@ import {
   handleFollow,
   handleReject,
 } from "../../routes/activitypub/handlers/inbox-follow-handlers.ts";
-import type {
-  Activity,
-  ActivityContext,
-} from "../../routes/activitypub/inbox-types.ts";
+import type { Activity } from "../../routes/activitypub/inbox-types.ts";
+import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 
 // ---------------------------------------------------------------------------
 // GA-fix Wave-11 cluster FOLLOW-COUNT
@@ -93,11 +91,13 @@ async function setup(): Promise<Database> {
   return db;
 }
 
-function ctxFor(db: Database): ActivityContext {
+function ctxFor(db: Database): Parameters<typeof handleFollow>[0] {
+  const env = {} as Parameters<typeof enqueueDeliveryToActor>[0];
   return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: {},
-  } as unknown as ActivityContext;
+    getDb: () => db,
+    enqueueAccept: (activityId, recipientActorApId) =>
+      enqueueDeliveryToActor(env, activityId, recipientActorApId),
+  };
 }
 
 function recipientRow(apId: string, isPrivate: boolean) {

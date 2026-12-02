@@ -1,7 +1,12 @@
 import type { Context } from "hono";
+import type { Database } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
 
 export type ActivityContext = Context<{ Bindings: Env; Variables: Variables }>;
+
+export type InboundDatabaseAccess = {
+  readonly getDb: () => Database;
+};
 
 export type ActivityObject = {
   id?: string;

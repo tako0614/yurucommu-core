@@ -72,7 +72,7 @@ mock.module(HANDLERS_MODULE, () => {
     handleUndo: noop,
     handleUpdate: noop,
     async handleLike(
-      c: { get: (k: string) => unknown },
+      dependencies: { getDb: () => Database },
       _activity: unknown,
       _recipient: unknown,
       _actor: string,
@@ -87,7 +87,7 @@ mock.module(HANDLERS_MODULE, () => {
       }
       onLikeStarted?.();
       if (likeGate) await likeGate;
-      const db = c.get("db") as Database;
+      const db = dependencies.getDb();
       await db
         .update(objects)
         .set({ likeCount: sql`${objects.likeCount} + 1` })
