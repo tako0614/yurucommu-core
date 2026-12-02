@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import type { BatchDatabase, D1Batch } from "../../../db/database.ts";
 import {
   communities,
   communityBans,
@@ -125,10 +126,6 @@ export async function isMemberBanned(
   return retained !== undefined;
 }
 
-// `Database` is a union whose `.batch` lives only on the concrete D1/libsql
-// subclasses; reach it through a narrow structural cast (matching membership-join).
-type Batchable = { batch: (stmts: unknown[]) => Promise<unknown> };
-
 /**
  * Atomically remove a member and decrement memberCount in ONE batch. The
  * decrement runs BEFORE the delete and is guarded by `EXISTS(member)` (so a
@@ -143,7 +140,7 @@ export async function removeMemberAtomic(
   actorApIdVal: string,
 ): Promise<void> {
   const memberExists = sql`EXISTS (SELECT 1 FROM ${communityMembers} WHERE ${communityMembers.communityApId} = ${communityApIdVal} AND ${communityMembers.actorApId} = ${actorApIdVal})`;
-  await (db as unknown as Batchable).batch([
+  await (db as BatchDatabase).batch([
     db
       .update(communities)
       .set({ memberCount: sql`${communities.memberCount} - 1` })
@@ -175,7 +172,7 @@ export async function removeMemberAndBanAtomic(
   actorApIdVal: string,
 ): Promise<void> {
   const memberExists = sql`EXISTS (SELECT 1 FROM ${communityMembers} WHERE ${communityMembers.communityApId} = ${communityApIdVal} AND ${communityMembers.actorApId} = ${actorApIdVal})`;
-  await (db as unknown as Batchable).batch([
+  await (db as BatchDatabase).batch([
     db
       .update(communities)
       .set({ memberCount: sql`${communities.memberCount} - 1` })
@@ -241,7 +238,7 @@ async function removeOwnerIfAnotherExistsInternal(
 ): Promise<boolean> {
   const anotherOwnerExists = sql`EXISTS (SELECT 1 FROM ${communityMembers} WHERE ${communityMembers.communityApId} = ${communityApIdVal} AND ${communityMembers.role} = 'owner' AND ${communityMembers.actorApId} <> ${actorApIdVal})`;
   const memberExists = sql`EXISTS (SELECT 1 FROM ${communityMembers} WHERE ${communityMembers.communityApId} = ${communityApIdVal} AND ${communityMembers.actorApId} = ${actorApIdVal})`;
-  const statements: unknown[] = [
+  const statements: D1Batch = [
     db
       .update(communities)
       .set({ memberCount: sql`${communities.memberCount} - 1` })
@@ -281,7 +278,7 @@ async function removeOwnerIfAnotherExistsInternal(
         and(memberWhere(communityApIdVal, actorApIdVal), anotherOwnerExists),
       ),
   );
-  await (db as unknown as Batchable).batch(statements);
+  await (db as BatchDatabase).batch(statements);
   // Re-read whether the row is gone rather than trusting a batch affected-row
   // count (its shape differs between D1 and the libsql test driver). The member
   // row is keyed by (community, actor) and only this actor's leave touches it,

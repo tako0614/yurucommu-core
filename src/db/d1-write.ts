@@ -27,9 +27,15 @@
  */
 
 import { getTableColumns, sql, type SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import type { Database } from "./database.ts";
+import type {
+  BatchDatabase,
+  D1Batch,
+  D1Statement,
+  Database,
+} from "./database.ts";
+
+export type { D1Statement } from "./database.ts";
 
 /**
  * Bound-parameter budget for a single statement. D1's hard ceiling is 100; the
@@ -44,9 +50,6 @@ export const D1_SAFE_PARAM_BUDGET = 90;
  * shot — which is the pattern this module exists to stop.
  */
 export const D1_MAX_BATCH_STATEMENTS = 50;
-
-/** A driver-executable statement, as accepted by `db.batch([...])`. */
-export type D1Statement = BatchItem<"sqlite">;
 
 type RawBatchAction = "run" | "all" | "get" | "values";
 
@@ -130,12 +133,8 @@ export class D1BatchTooLargeError extends Error {
   }
 }
 
-interface BatchableDb {
-  batch(statements: readonly [D1Statement, ...D1Statement[]]): Promise<unknown>;
-}
-
-function requireBatchable(db: Database, context: string): BatchableDb {
-  const candidate = db as unknown as Partial<BatchableDb>;
+function requireBatchable(db: Database, context: string): BatchDatabase {
+  const candidate = db as Partial<BatchDatabase>;
   if (typeof candidate.batch !== "function") {
     throw new D1BatchUnsupportedError(
       `${context}: the active driver exposes no batch(); a delete-then-insert ` +
@@ -143,7 +142,7 @@ function requireBatchable(db: Database, context: string): BatchableDb {
         `a driver that does not is a test double that must gain one.`,
     );
   }
-  return candidate as BatchableDb;
+  return candidate as BatchDatabase;
 }
 
 /** Reject row keys that do not belong to the target table. */
@@ -276,7 +275,7 @@ export async function replaceSet<TTable extends SQLiteTable>(args: {
   }
 
   const del = db.delete(table).where(where) as unknown as D1Statement;
-  await batch.batch([del, ...inserts] as [D1Statement, ...D1Statement[]]);
+  await batch.batch([del, ...inserts] as D1Batch);
 }
 
 /**
@@ -287,7 +286,7 @@ export async function replaceSet<TTable extends SQLiteTable>(args: {
  */
 export async function runBatch(
   db: Database,
-  statements: readonly [D1Statement, ...D1Statement[]],
+  statements: Readonly<D1Batch>,
 ): Promise<void> {
   if (statements.length > D1_MAX_BATCH_STATEMENTS) {
     throw new D1BatchTooLargeError(

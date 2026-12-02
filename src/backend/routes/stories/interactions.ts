@@ -2,6 +2,7 @@ import { guardObjectWrites } from "../../lib/account-deletion-admission.ts";
 import { Hono } from "hono";
 import { and, count, desc, eq, gt, sql } from "drizzle-orm";
 import type { Env, Variables } from "../../types.ts";
+import type { BatchDatabase } from "../../../db/database.ts";
 import {
   activities,
   blocks,
@@ -36,10 +37,6 @@ import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { activityDeleteCascadeStatements } from "../../lib/activity-delete-cascade.ts";
 
 const log = logger.child({ component: "stories.interactions" });
-
-// `.batch` lives only on the concrete D1/libsql subclasses, not the Database
-// union; reach it through a narrow structural cast (matching the other routes).
-type Batchable = { batch: (stmts: unknown[]) => Promise<unknown> };
 
 const stories = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -256,7 +253,7 @@ stories.post("/:id/like", async (c) => {
   // can't drift likeCount; the bare insert throws on a concurrent duplicate,
   // rolling back the whole batch (no double-count).
   try {
-    await (db as unknown as Batchable).batch([
+    await (db as BatchDatabase).batch([
       db.insert(likes).values({
         actorApId: actor.ap_id,
         objectApId: apId,
@@ -367,7 +364,7 @@ stories.delete("/:id/like", async (c) => {
         ),
       ]
     : [];
-  await (db as unknown as Batchable).batch([
+  await (db as BatchDatabase).batch([
     db
       .update(objects)
       .set({ likeCount: sql`${objects.likeCount} - 1` })
@@ -482,7 +479,7 @@ stories.post("/:id/share", async (c) => {
   // Co-commit the share edge + count bump in one batch (crash-safe; the bare
   // insert rolls the batch back on a duplicate).
   try {
-    await (db as unknown as Batchable).batch([
+    await (db as BatchDatabase).batch([
       db.insert(storyShares).values({
         id: generateId(),
         storyApId: apId,
