@@ -35,7 +35,6 @@ import {
   resolveAuthorWithCache,
   toPostRow,
 } from "./queries.ts";
-import { purgeMediaBlobDeletionJobs } from "../../lib/object-delete-cascade.ts";
 import {
   deriveContentTags,
   validateContentEdit,
@@ -57,10 +56,7 @@ import {
 import { logger } from "../../lib/logger.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { prepareCreatedPostFederation } from "./federation.ts";
-import {
-  buildPostDeletionBatch,
-  preparePostDeletion,
-} from "./delete-mutation.ts";
+import { deleteAuthorizedPost } from "./delete-mutation.ts";
 
 const log = logger.child({ component: "posts.routes" });
 
@@ -645,26 +641,7 @@ posts.delete("/:id", async (c) => {
     return c.json({ error: "Forbidden" }, 403);
   }
 
-  const [cascade, preparedFederation] = await preparePostDeletion(
-    db,
-    c,
-    actor,
-    post,
-  );
-  const ops = buildPostDeletionBatch(
-    db,
-    actor,
-    post,
-    cascade,
-    preparedFederation,
-    "eager",
-  );
-  await runBatch(db, ops);
-
-  // Irreversible R2 purge LAST — only now that the objects row is gone. A
-  // failure here degrades to a leaked blob, not a live post with a deleted blob.
-  await purgeMediaBlobDeletionJobs(db, c.env.MEDIA, cascade.mediaKeys);
-  await preparedFederation.complete();
+  await deleteAuthorizedPost(db, c, actor, post, "eager");
 
   return c.json({ success: true });
 });
