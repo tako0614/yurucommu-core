@@ -75,6 +75,7 @@ import {
   handleUndo,
   handleUpdate,
 } from "./handlers/user-inbox-handlers.ts";
+import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import { internalInboundActivityId } from "./inbound-activity-identity.ts";
 
 export { isActorMismatch, signingActorFromKeyId };
@@ -645,13 +646,18 @@ function dispatchRecipientIndependentActivity(
     case "Reject":
       return handleReject({ getDb: () => c.get("db") }, activity, actor);
     case "Flag":
-      return handleFlag(c, activity, actor);
+      return handleFlag({ getDb: () => c.get("db") }, activity, actor);
     case "Move":
       return handleMove(c, activity, actor);
     case "Like":
-      return handleLike(c, activity, actor, baseUrl);
+      return handleLike({ getDb: () => c.get("db") }, activity, actor, baseUrl);
     case "Announce":
-      return handleAnnounce(c, activity, actor, baseUrl);
+      return handleAnnounce(
+        { getDb: () => c.get("db") },
+        activity,
+        actor,
+        baseUrl,
+      );
     default:
       return undefined;
   }
@@ -666,7 +672,11 @@ async function dispatchUserActivity(
   switch (activityType) {
     case "Follow":
       await handleFollow(
-        c,
+        {
+          getDb: () => c.get("db"),
+          enqueueAccept: (activityId, recipientActorApId) =>
+            enqueueDeliveryToActor(c.env, activityId, recipientActorApId),
+        },
         activity,
         recipient,
         actor,
@@ -693,13 +703,23 @@ async function dispatchUserActivity(
       );
       break;
     case "Add":
-      await handleAdd(c, activity, recipient, actor);
+      await handleAdd({ getDb: () => c.get("db") }, activity, recipient, actor);
       break;
     case "Remove":
-      await handleRemove(c, activity, recipient, actor);
+      await handleRemove(
+        { getDb: () => c.get("db") },
+        activity,
+        recipient,
+        actor,
+      );
       break;
     case "Block":
-      await handleBlock(c, activity, recipient, actor);
+      await handleBlock(
+        { getDb: () => c.get("db") },
+        activity,
+        recipient,
+        actor,
+      );
       break;
     default: {
       const dispatch = dispatchRecipientIndependentActivity(

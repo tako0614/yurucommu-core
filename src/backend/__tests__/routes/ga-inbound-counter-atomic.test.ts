@@ -17,7 +17,7 @@ import {
 } from "../../routes/activitypub/handlers/inbox-interaction-handlers.ts";
 import type {
   Activity,
-  ActivityContext,
+  InboundDatabaseAccess,
 } from "../../routes/activitypub/inbox-types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
@@ -91,10 +91,8 @@ async function setup(): Promise<Database> {
   return db;
 }
 
-function ctxFor(db: Database): ActivityContext {
-  return {
-    get: (key: string) => (key === "db" ? db : null),
-  } as unknown as ActivityContext;
+function ctxFor(db: Database): InboundDatabaseAccess {
+  return { getDb: () => db };
 }
 
 function recipientRow() {

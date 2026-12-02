@@ -17,7 +17,7 @@ import {
 } from "../../../federation-helpers.ts";
 import {
   type Activity,
-  type ActivityContext,
+  type InboundDatabaseAccess,
   getActivityObjectId,
 } from "../inbox-types.ts";
 import {
@@ -93,12 +93,12 @@ const INTERACTION_CONFIG = {
 
 async function handleInteraction(
   kind: InteractionKind,
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string,
   baseUrl: string,
 ): Promise<void> {
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const objectId = getActivityObjectId(activity);
   if (!objectId) return;
 
@@ -209,12 +209,12 @@ async function handleInteraction(
  * shared inbox from being able to run this once per local follower.
  */
 export async function handleLike(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string,
   baseUrl: string,
 ) {
-  await handleInteraction("like", c, activity, actor, baseUrl);
+  await handleInteraction("like", dependencies, activity, actor, baseUrl);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +248,7 @@ async function actorHasLocalFollowers(
 
 /** Instance-scoped, exactly like {@link handleLike}. */
 export async function handleAnnounce(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string,
   baseUrl: string,
@@ -261,7 +261,7 @@ export async function handleAnnounce(
   // (no open-relay amplification). On any fetch/validation failure,
   // handleInteraction drops the Announce because there is no live retained
   // target; it must not create a dangling edge for an attacker-chosen id.
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const objectId = getActivityObjectId(activity);
   if (objectId && !isLocal(objectId, baseUrl)) {
     const known = await db
@@ -284,7 +284,7 @@ export async function handleAnnounce(
       }
     }
   }
-  await handleInteraction("announce", c, activity, actor, baseUrl);
+  await handleInteraction("announce", dependencies, activity, actor, baseUrl);
 }
 
 // ---------------------------------------------------------------------------
@@ -292,7 +292,7 @@ export async function handleAnnounce(
 // ---------------------------------------------------------------------------
 
 export async function handleAdd(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
@@ -300,7 +300,7 @@ export async function handleAdd(
   const followingApId = resolveCollectionTarget(activity, recipient, actor);
   if (!followingApId) return;
 
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const now = new Date().toISOString();
   const retainedEdge = await findFollowByFollowingIdentity(
     db,
@@ -343,7 +343,7 @@ export async function handleAdd(
 // ---------------------------------------------------------------------------
 
 export async function handleRemove(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
@@ -351,7 +351,7 @@ export async function handleRemove(
   const followingApId = resolveCollectionTarget(activity, recipient, actor);
   if (!followingApId) return;
 
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const retainedEdge = await findFollowByFollowingIdentity(
     db,
     recipient.apId,
@@ -372,12 +372,12 @@ export async function handleRemove(
 // ---------------------------------------------------------------------------
 
 export async function handleBlock(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
 ) {
-  const db = c.get("db");
+  const db = dependencies.getDb();
   const blockedId = getActivityObjectId(activity);
   if (!blockedId) return;
 
@@ -394,7 +394,7 @@ export async function handleBlock(
 // ---------------------------------------------------------------------------
 
 export async function handleFlag(
-  c: ActivityContext,
+  dependencies: InboundDatabaseAccess,
   activity: Activity,
   actor: string,
 ) {
@@ -444,7 +444,7 @@ export async function handleFlag(
   // Swallowing this error would ACK 202 and mark the activity processed even
   // though no moderation row exists, permanently losing a valid abuse report.
   try {
-    const db = c.get("db");
+    const db = dependencies.getDb();
     if (reportedIds.length === 0) {
       log.info("Dropped inbound Flag with no reportable target", {
         event: "ap.flag.no_target",

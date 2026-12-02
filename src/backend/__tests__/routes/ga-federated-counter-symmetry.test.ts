@@ -25,7 +25,7 @@ import {
 } from "../../routes/activitypub/handlers/inbox-interaction-handlers.ts";
 import type {
   Activity,
-  ActivityContext,
+  InboundDatabaseAccess,
 } from "../../routes/activitypub/inbox-types.ts";
 
 // ---------------------------------------------------------------------------
@@ -104,11 +104,8 @@ async function seedActor(
   });
 }
 
-function ctxFor(db: Database): ActivityContext {
-  return {
-    get: (key: string) => (key === "db" ? db : null),
-    env: { APP_URL },
-  } as unknown as ActivityContext;
+function ctxFor(db: Database): InboundDatabaseAccess {
+  return { getDb: () => db };
 }
 
 function recipientRow(apId: string, isPrivate = false) {

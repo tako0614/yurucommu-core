@@ -11,7 +11,6 @@ import {
   generateId,
   isLocal,
 } from "../../../federation-helpers.ts";
-import { enqueueDeliveryToActor } from "../../../lib/delivery/queue.ts";
 import { prepareDeliveryResolutionJobs } from "../../../lib/delivery/resolution-outbox.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";
 import { isActorBlockedStrict } from "../../../lib/blocklist.ts";
@@ -24,7 +23,7 @@ import {
 } from "../../../lib/follow-edge-mutations.ts";
 import {
   type Activity,
-  type ActivityContext,
+  type InboundDatabaseAccess,
   getActivityObject,
   getActivityObjectId,
   typeIncludes,
@@ -38,8 +37,11 @@ import {
 } from "./inbox-shared-helpers.ts";
 
 type ActorRow = typeof actors.$inferSelect;
-type InboundDatabaseAccess = {
-  readonly getDb: () => Database;
+type FollowDependencies = InboundDatabaseAccess & {
+  readonly enqueueAccept: (
+    activityId: string,
+    recipientActorApId: string,
+  ) => Promise<void>;
 };
 type FollowReference = {
   followerApId: string;
@@ -82,14 +84,14 @@ function authorizesFollowUndo(
 // ---------------------------------------------------------------------------
 
 export async function handleFollow(
-  c: ActivityContext,
+  dependencies: FollowDependencies,
   activity: Activity,
   recipient: ActorRow,
   actor: string,
   baseUrl: string,
   sourceActivityId: string = activity.id || "",
 ) {
-  const db = c.get("db");
+  const db = dependencies.getDb();
 
   // A Follow from an actor the recipient has personally blocked OR muted must be
   // dropped at write time. Without this, a suppressed remote could re-follow
@@ -217,7 +219,7 @@ export async function handleFollow(
       .limit(1)
       .get();
     if (retainedAccept) {
-      await enqueueDeliveryToActor(c.env, retainedAccept.apId, actor);
+      await dependencies.enqueueAccept(retainedAccept.apId, actor);
       return;
     }
 
@@ -250,7 +252,7 @@ export async function handleFollow(
     ]);
 
     // Outbound delivery must be async (no remote POST in request path).
-    await enqueueDeliveryToActor(c.env, acceptId, actor);
+    await dependencies.enqueueAccept(acceptId, actor);
   }
 }
 
