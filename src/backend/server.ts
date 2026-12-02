@@ -21,11 +21,12 @@
 
 import { mkdir, stat } from "node:fs/promises";
 import process from "node:process";
-import { BunAssets, BunStorage } from "./runtime/bun.ts";
+import { BunAssets } from "./runtime/bun-assets.ts";
 import {
   openBunMigrationDatabase,
   runMigrations,
 } from "./runtime/bun-migrations.ts";
+import { BunStorage } from "./runtime/bun-storage.ts";
 import { MemoryKV } from "./runtime/memory-kv.ts";
 import type { Env, EnvVars } from "./types.ts";
 import type {
