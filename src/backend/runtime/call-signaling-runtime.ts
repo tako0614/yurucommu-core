@@ -1,4 +1,4 @@
-/** Application-owned call lifecycle shared by native DO and candidate Actor. */
+/** Call lifecycle and effect coordination for the candidate Actor adapter. */
 import { CallHub, type CallRecord, type HubPort } from "./call-hub-core.ts";
 import {
   isTerminalCallState,
@@ -11,13 +11,13 @@ import {
   mintOneTimeTicket,
   type OneTimeTicketStorage,
 } from "./one-time-ticket.ts";
-import { CallRelayJournal } from "./call-relay-journal.ts";
+import { CallRelayJournal } from "./calls/call-relay-journal.ts";
 import {
   callIngressDigest,
   parseCallRelayResult,
   type CallRelayJob,
   type CallService,
-} from "./call-relay.ts";
+} from "./calls/call-relay.ts";
 
 export interface CallSocket {
   send(data: string): void | Promise<void>;

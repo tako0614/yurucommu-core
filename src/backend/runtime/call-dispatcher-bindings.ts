@@ -3,7 +3,7 @@ import type { Database } from "../../db/index.ts";
 import type { EnvVars } from "../types.ts";
 import { createCallHubPort } from "./call-hub-port.ts";
 import { createCallDispatcher } from "./call-dispatcher.ts";
-import type { CallService } from "./call-relay.ts";
+import type { CallService } from "./calls/call-relay.ts";
 
 export interface CallDispatcherForCallsDependencies {
   db: Database;

@@ -1,5 +1,4 @@
-import type { DeferredCallRelay } from "./call-hub-core.ts";
-import type { OneTimeTicketStorage } from "./one-time-ticket.ts";
+import type { OneTimeTicketStorage } from "../one-time-ticket.ts";
 import {
   CALL_RELAY_JOB_MAX_BYTES,
   CALL_RELAY_MAX_PENDING,
@@ -7,6 +6,7 @@ import {
   parseCallRelayEffect,
   type CallRelayEffect,
   type CallRelayJob,
+  type CallRelayPreparation,
   type CallRelayResult,
 } from "./call-relay.ts";
 
@@ -27,7 +27,7 @@ export class CallRelayJournal {
     return effects;
   }
   async prepare(
-    relay: DeferredCallRelay,
+    relay: CallRelayPreparation,
     ingressDigest?: string,
   ): Promise<CallRelayJob> {
     const effect = parseCallRelayEffect({

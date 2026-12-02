@@ -7,7 +7,7 @@ import {
   parseCallRelayJob,
   type CallRelayJob,
   type CallRelayResult,
-} from "./call-relay.ts";
+} from "./calls/call-relay.ts";
 
 const MAX_ACTIVE_JOBS = 8;
 const MAX_LIVE_JOB_BYTES = 16 * 1024 * 1024;

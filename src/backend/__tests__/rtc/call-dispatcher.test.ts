@@ -3,7 +3,7 @@ import { createCallDispatcher } from "../../runtime/call-dispatcher.ts";
 import {
   CALL_RELAY_JOB_MAX_BYTES,
   type CallRelayResult,
-} from "../../runtime/call-relay.ts";
+} from "../../runtime/calls/call-relay.ts";
 
 const LOCAL = "https://local.example/ap/users/alice";
 const PEER = "https://peer.example/ap/users/bob";
