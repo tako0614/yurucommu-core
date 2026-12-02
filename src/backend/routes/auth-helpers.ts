@@ -26,6 +26,7 @@ import {
   sessions,
 } from "../../db/index.ts";
 import {
+  isRecord,
   isUniqueConstraintError,
   parseJsonObject,
   parseNonEmptyString,
@@ -839,7 +840,9 @@ export async function exchangeOAuthToken(
   // runtime has no wall-clock cap. Mirrors fetchJwks' AbortController pattern;
   // the timer stays armed through res.json() so a slow body also aborts.
   const controller = new AbortController();
+  const startedAt = performance.now();
   const timer = setTimeout(() => controller.abort(), OAUTH_FETCH_TIMEOUT_MS);
+  let phase: "request" | "response-body" = "request";
   try {
     const res = await fetch(tokenUrl, {
       ...requestInit,
@@ -847,25 +850,38 @@ export async function exchangeOAuthToken(
     });
 
     if (!res.ok) {
-      // Do NOT log the raw response body. Upstream OAuth providers can
-      // echo the supplied `client_secret` / `code` / refresh tokens on
-      // validation failures. Log structured fields only.
+      // Upstream responses can echo credentials in the body or status text.
+      // Record only the numeric status and locally determined diagnostics.
       log.error("Token exchange failed", {
         event: "auth.oauth.token_exchange_failed",
         provider: providerId,
+        phase: "response-status",
+        elapsed_ms: Math.round(performance.now() - startedAt),
         status: res.status,
-        statusText: res.statusText,
         error_kind: classifyOAuthErrorKind(res.status),
-        tokenUrl: provider.tokenUrl,
       });
       return null;
     }
 
-    return (await res.json()) as OAuthTokens;
+    phase = "response-body";
+    const tokens: unknown = await res.json();
+    if (!isRecord(tokens) || !parseNonEmptyString(tokens.access_token)) {
+      log.error("Token exchange returned no usable access token", {
+        event: "auth.oauth.token_exchange_failed",
+        provider: providerId,
+        phase,
+        elapsed_ms: Math.round(performance.now() - startedAt),
+        error_kind: "invalid_token_response",
+      });
+      return null;
+    }
+    return tokens as OAuthTokens;
   } catch {
     log.error("Token exchange did not return a usable response", {
       event: "auth.oauth.token_exchange_failed",
       provider: providerId,
+      phase,
+      elapsed_ms: Math.round(performance.now() - startedAt),
       error_kind: controller.signal.aborted
         ? "timeout"
         : "upstream_response_error",
