@@ -1483,12 +1483,10 @@ test("BunStorage reclaims stale temp artifacts during steady-state GC", async ()
 test("BunStorage keeps the old generation visible while a new writer is incomplete", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "yurucommu-storage-reader-"));
   const storagePath = path.join(root, "storage");
-  let releaseSecondPull: (() => void) | undefined;
-  let released = false;
-  let secondPullStartedResolve: (() => void) | undefined;
-  const secondPullStarted = new Promise<void>((resolve) => {
-    secondPullStartedResolve = resolve;
-  });
+  const secondPull = Promise.withResolvers<void>();
+  const writerGate = Promise.withResolvers<void>();
+  let writing: Promise<void> | undefined;
+  let failed = false;
 
   try {
     const storage = await BunStorage.create(storagePath);
@@ -1497,42 +1495,44 @@ test("BunStorage keeps the old generation visible while a new writer is incomple
     });
     let pulls = 0;
     const source = new ReadableStream<Uint8Array>({
-      pull(controller) {
+      async pull(controller) {
         pulls += 1;
         if (pulls === 1) {
           controller.enqueue(new TextEncoder().encode("new"));
           return;
         }
-        secondPullStartedResolve?.();
-        return new Promise<void>((resolve) => {
-          releaseSecondPull = () => {
-            if (released) return;
-            released = true;
-            controller.close();
-            resolve();
-          };
-        });
+        secondPull.resolve();
+        await writerGate.promise;
+        controller.close();
       },
     });
-    const writing = storage.put("reader.bin", source, {
+    writing = storage.put("reader.bin", source, {
       contentType: "application/x-new",
     });
-    await secondPullStarted;
+    await secondPull.promise;
 
     const during = await storage.get("reader.bin");
     expect(during).not.toBeNull();
     expect(await objectText(during)).toBe("old");
     expect(during?.contentType).toBe("application/x-old");
 
-    releaseSecondPull?.();
+    writerGate.resolve();
     await writing;
     const after = await storage.get("reader.bin");
     expect(after).not.toBeNull();
     expect(await objectText(after)).toBe("new");
     expect(after?.contentType).toBe("application/x-new");
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    releaseSecondPull?.();
-    await rm(root, { recursive: true, force: true });
+    writerGate.resolve();
+    // The normal path checks the write result. During teardown, join the
+    // writer before removing the files it might still own.
+    await writing?.catch(() => undefined);
+    await rm(root, { recursive: true, force: true }).catch((error) => {
+      if (!failed) throw error;
+    });
   }
 });
 
