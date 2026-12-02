@@ -33,7 +33,7 @@ mock.module(resolve("src/backend/lib/federation-fetch.ts"), () => ({
 }));
 const {default: routes} = await import("./src/backend/routes/search.ts");
 const {blockDomain, blockActor} = await import("./src/backend/lib/blocklist.ts");
-const {generateKeyPair} = await import("./src/backend/federation-helpers.ts");
+const {generateKeyPair} = await import("./src/backend/lib/ap-signing.ts");
 // Ephemeral fixture material remains in memory. It is neither an operator
 // credential nor a claimed remote identity; the actual signing call is kept.
 const pair = await generateKeyPair(), results = {};

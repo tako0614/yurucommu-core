@@ -25,7 +25,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import { actors, follows, inChunks } from "../../../db/index.ts";
-import { isLocal } from "../../federation-helpers.ts";
+import { isLocal } from "../../lib/ap-ids.ts";
 import type { Activity } from "./inbox-types.ts";
 import {
   addressesPublic,

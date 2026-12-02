@@ -1,4 +1,4 @@
-import { formatUsername, safeJsonParse } from "../../federation-helpers.ts";
+import { formatUsername, safeJsonParse } from "../../lib/ap-ids.ts";
 import {
   boundAttachmentsJson,
   MAX_ATTACHMENTS,

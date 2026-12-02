@@ -5,7 +5,7 @@ import { like } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import { activities, actorCache, actors } from "../../../db/index.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 
 // ---------------------------------------------------------------------------
 // Audit #21 / finding B — inbound dedup-ledger poisoning.

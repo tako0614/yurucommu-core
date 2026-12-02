@@ -14,11 +14,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
-import {
-  formatUsername,
-  parseLimit,
-  parseOffset,
-} from "../federation-helpers.ts";
+import { formatUsername, parseLimit, parseOffset } from "../lib/ap-ids.ts";
 import {
   activities,
   follows,

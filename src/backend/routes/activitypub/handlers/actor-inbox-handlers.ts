@@ -6,11 +6,7 @@ import {
   objectRecipients,
   objects,
 } from "../../../../db/index.ts";
-import {
-  activityApId,
-  generateId,
-  isLocal,
-} from "../../../federation-helpers.ts";
+import { activityApId, generateId, isLocal } from "../../../lib/ap-ids.ts";
 import { enqueueDeliveryToActor } from "../../../lib/delivery/queue.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";
 import {

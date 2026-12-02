@@ -24,7 +24,7 @@ import {
   actorApId,
   generateId,
   objectApId,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import { storyToActivityPub } from "../../lib/activitypub-helpers.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
 import { maybeReapDrainedTombstones } from "../../lib/actor-tombstones.ts";

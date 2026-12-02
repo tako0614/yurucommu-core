@@ -1,4 +1,4 @@
-import { activityApId } from "../../federation-helpers.ts";
+import { activityApId } from "../../lib/ap-ids.ts";
 import { normalizeActivityPubActorId } from "../../lib/activitypub-actor-identity.ts";
 import { sha256Hex } from "../../lib/delivery/transformers.ts";
 

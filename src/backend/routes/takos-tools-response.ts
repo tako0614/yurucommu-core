@@ -8,11 +8,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
 import { actors, bookmarks, follows, likes } from "../../db/index.ts";
-import {
-  formatUsername,
-  parseLimit,
-  safeJsonParse,
-} from "../federation-helpers.ts";
+import { formatUsername, parseLimit, safeJsonParse } from "../lib/ap-ids.ts";
 import { operatorActorNotBlockedSql } from "../lib/blocklist.ts";
 
 // ---------------------------------------------------------------------------

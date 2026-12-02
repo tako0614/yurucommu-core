@@ -29,8 +29,7 @@ const NON_CONSENTING_TARGET = "https://other.example/users/stranger";
 
 // Mock the only network seam (`fetchWithTimeout`) BEFORE importing the route so
 // the consent fetch is hermetic and the SSRF resolver / real network are never
-// touched. `FederationBodyTooLargeError` is re-exported untouched because the
-// import graph (federation-helpers) still re-exports it.
+// touched. The mock also supplies the error export used by federation callers.
 mock.module("../../lib/federation-fetch.ts", () => ({
   FederationBodyTooLargeError: class FederationBodyTooLargeError extends Error {},
   async fetchWithTimeout(url: string) {

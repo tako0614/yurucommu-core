@@ -7,7 +7,7 @@ import {
   blocks,
   blockedActors,
 } from "../../../db/index.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import rtc from "../../routes/rtc/index.ts";
 import type { Env, Variables } from "../../types.ts";
 import type { RtcSignalEnvelopeV1 } from "../../../../packages/api/src/types/call.ts";

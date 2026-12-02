@@ -17,7 +17,7 @@ import {
   objectRecipients,
   objects,
 } from "../../../db/index.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import { canViewerReadObjectFull } from "../../lib/post-visibility.ts";
 import inboxRoutes from "../../routes/activitypub/inbox.ts";
 import {

@@ -7,11 +7,7 @@ import {
   objects,
   storyVotes,
 } from "../../../db/index.ts";
-import {
-  formatUsername,
-  objectApId,
-  safeJsonParse,
-} from "../../federation-helpers.ts";
+import { formatUsername, objectApId, safeJsonParse } from "../../lib/ap-ids.ts";
 import {
   isActorBlockedStrict,
   operatorActorNotBlockedSql,

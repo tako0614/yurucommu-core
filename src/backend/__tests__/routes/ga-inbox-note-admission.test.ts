@@ -13,7 +13,7 @@ import {
   objectRecipients,
   objects,
 } from "../../../db/index.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import inboxRoutes from "../../routes/activitypub/inbox.ts";
 import postsRoutes from "../../routes/posts/routes.ts";
 import type { Env, Variables } from "../../types.ts";

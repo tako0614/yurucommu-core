@@ -28,11 +28,9 @@ import {
   deliveryQueue,
   instanceActor,
 } from "../../../db/index.ts";
-import {
-  fetchWithTimeout,
-  isSafeRemoteUrl,
-  signRequest,
-} from "../../federation-helpers.ts";
+import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
+import { signRequest } from "../../lib/ap-signing.ts";
+import { fetchWithTimeout } from "../../lib/federation-fetch.ts";
 import { emitMetric } from "./metrics.ts";
 import { logger } from "../logger.ts";
 import {

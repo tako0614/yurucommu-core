@@ -1,11 +1,8 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Env, Variables } from "../types.ts";
-import {
-  actorApId,
-  generateId,
-  generateKeyPair,
-} from "../federation-helpers.ts";
+import { actorApId, generateId } from "../lib/ap-ids.ts";
+import { generateKeyPair } from "../lib/ap-signing.ts";
 import { encrypt, hashSessionIdForEnv } from "../lib/crypto.ts";
 import { getClientCredentials } from "../lib/oauth-providers.ts";
 import type { Database } from "../../db/index.ts";

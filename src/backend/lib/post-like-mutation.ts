@@ -4,7 +4,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { Database } from "../../db/index.ts";
 import { activities, inbox, likes, objects } from "../../db/index.ts";
 import type { Env } from "../types.ts";
-import { activityApId, generateId, isLocal } from "../federation-helpers.ts";
+import { activityApId, generateId, isLocal } from "../lib/ap-ids.ts";
 import { activityDeleteCascadeStatements } from "./activity-delete-cascade.ts";
 import { enqueueDeliveryToActor } from "./delivery/queue.ts";
 import { logger } from "./logger.ts";

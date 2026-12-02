@@ -37,7 +37,7 @@ import dmMessages from "../../routes/dm/messages.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 import { prepareObjectsDeleteCascade } from "../../lib/object-delete-cascade.ts";
 import { guardActorWrites } from "../../lib/account-deletion-admission.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import activityPubOutbox from "../../routes/activitypub/outbox.ts";
 
 const APP_URL = "https://yuru.test";

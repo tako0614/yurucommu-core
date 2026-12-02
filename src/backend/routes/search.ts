@@ -11,15 +11,10 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
-import {
-  fetchWithTimeout,
-  formatUsername,
-  isSafeRemoteUrl,
-  normalizeRemoteDomain,
-  parseLimit,
-  parseOffset,
-  signRequest,
-} from "../federation-helpers.ts";
+import { formatUsername, parseLimit, parseOffset } from "../lib/ap-ids.ts";
+import { isSafeRemoteUrl, normalizeRemoteDomain } from "../lib/ssrf.ts";
+import { signRequest } from "../lib/ap-signing.ts";
+import { fetchWithTimeout } from "../lib/federation-fetch.ts";
 import { getInstanceFetchSigner } from "./activitypub/query-helpers.ts";
 import type { Database } from "../../db/index.ts";
 import {

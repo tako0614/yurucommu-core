@@ -17,7 +17,7 @@ import {
   objectApId,
   parseLimit,
   safeJsonParse,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import {
   formatPost,
   MAX_POSTS_PAGE_LIMIT,

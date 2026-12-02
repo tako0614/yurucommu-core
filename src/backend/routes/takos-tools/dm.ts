@@ -14,11 +14,7 @@ import {
   objectRecipients,
   objects,
 } from "../../../db/index.ts";
-import {
-  activityApId,
-  generateId,
-  objectApId,
-} from "../../federation-helpers.ts";
+import { activityApId, generateId, objectApId } from "../../lib/ap-ids.ts";
 import {
   MAX_DM_CONTENT_LENGTH,
   resolveConversationId,

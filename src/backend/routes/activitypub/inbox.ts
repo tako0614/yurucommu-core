@@ -13,13 +13,13 @@ import {
 import {
   activityApId,
   actorApId,
+  communityApId,
   generateId,
   isLocal,
-  isSafeRemoteUrl,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import { sha256Hex } from "../../lib/delivery/transformers.ts";
 import { getInstanceActor, loadFederatedCommunity } from "./query-helpers.ts";
-import { communityApId } from "../../lib/ap-ids.ts";
 import { isTrustedRemoteActivityId } from "../../lib/remote-activity-id.ts";
 import {
   isActorMismatch,

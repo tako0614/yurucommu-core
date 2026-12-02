@@ -7,7 +7,7 @@
 
 import { and, eq, or } from "drizzle-orm";
 import { bookmarks, objects, runBatch } from "../../../db/index.ts";
-import { objectApId } from "../../federation-helpers.ts";
+import { objectApId } from "../../lib/ap-ids.ts";
 import {
   actorIsBlockedBy,
   canViewerReadObjectFull,

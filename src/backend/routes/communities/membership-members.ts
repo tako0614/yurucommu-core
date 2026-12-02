@@ -17,7 +17,7 @@ import {
   formatUsername,
   parseLimit,
   parseOffset,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import { prepareResponseIfRemote } from "../follow-helpers.ts";
 import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {

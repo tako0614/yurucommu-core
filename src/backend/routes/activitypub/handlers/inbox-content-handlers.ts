@@ -73,12 +73,8 @@ import {
   boundInboundSummary,
   boundInboundTagsJson,
 } from "../../posts/transformers.ts";
-import {
-  activityApId,
-  generateId,
-  isLocal,
-  isSafeRemoteUrl,
-} from "../../../federation-helpers.ts";
+import { activityApId, generateId, isLocal } from "../../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../../lib/ssrf.ts";
 import { getConversationId } from "../../../lib/dm-conversation-id.ts";
 import {
   fetchAndUpsertActorCache,

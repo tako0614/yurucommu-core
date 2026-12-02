@@ -24,7 +24,7 @@ import {
   formatUsername,
   generateId,
   objectApId,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import { formatPost, PostRow } from "./transformers.ts";
 import {
   enqueueFanoutToCommunity,

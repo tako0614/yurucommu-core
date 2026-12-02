@@ -22,7 +22,7 @@ import {
   parseLimit,
   parseOffset,
   safeJsonParse,
-} from "../federation-helpers.ts";
+} from "../lib/ap-ids.ts";
 import { CacheTags, CacheTTL, withCache } from "../middleware/cache.ts";
 import { excludeModeratedActors } from "../lib/feed-exclude.ts";
 import { chunkForInClause } from "../lib/chunk.ts";

@@ -26,7 +26,7 @@ import {
   objectApId,
   parseLimit,
   safeJsonParse,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import { MAX_POSTS_PAGE_LIMIT } from "./transformers.ts";
 import {
   enqueueDeliveryToActor,

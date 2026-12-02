@@ -11,7 +11,7 @@ import {
   remoteActorTombstones,
   type Database,
 } from "../../../db/index.ts";
-import { generateKeyPair } from "../../federation-helpers.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import { Bulkhead, upsertDeliveryJob } from "../../lib/delivery/queue.ts";
 import { processDeliverEndpoint } from "../../lib/delivery/queue-delivery.ts";
 import type { DeliveryQueueMessageV1 } from "../../lib/delivery/types.ts";

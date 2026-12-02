@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 
 import { actorNotes, actors, follows, type Database } from "../../db/index.ts";
 import type { Env, Variables } from "../types.ts";
-import { formatUsername } from "../federation-helpers.ts";
+import { formatUsername } from "../lib/ap-ids.ts";
 import { excludeModeratedActors } from "../lib/feed-exclude.ts";
 
 const notes = new Hono<{ Bindings: Env; Variables: Variables }>();
