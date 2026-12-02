@@ -7,7 +7,7 @@ import {
   callRelayResult,
   type CallRelayJob,
   type CallService,
-} from "../../runtime/call-relay.ts";
+} from "../../runtime/calls/call-relay.ts";
 import type {
   ActorContext,
   ActorSocket,

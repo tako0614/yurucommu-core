@@ -34,7 +34,7 @@ import {
   RTC_SIGNAL_ENVELOPE_VERSION,
 } from "../../../packages/api/src/types/call.ts";
 import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
-import type { CallRelayContinuation } from "./call-relay.ts";
+import type { CallRelayContinuation } from "./calls/call-relay.ts";
 
 export interface DeferredCallRelay {
   call: CallRecord;

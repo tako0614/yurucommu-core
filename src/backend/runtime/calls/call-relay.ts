@@ -2,7 +2,7 @@
 import {
   parseRtcSignalEnvelope,
   type RtcSignalEnvelopeV1,
-} from "../../../packages/api/src/types/call.ts";
+} from "../../../../packages/api/src/types/call.ts";
 
 export const CALL_RELAY_JOB_MAX_BYTES = 4 * 1024 * 1024;
 export const CALL_RELAY_MAX_PENDING = 64;
@@ -12,6 +12,17 @@ export const CALL_RELAY_METADATA_MAX_BYTES = 2_048;
 
 export type CallRelayContinuation =
   "none" | "rejected" | "ended" | "cancelled" | "glare";
+
+/** Fields the relay journal needs to prepare a job from a hub request. */
+export interface CallRelayPreparation {
+  call: {
+    callId: string;
+    generation?: string;
+    peerSignalEndpoint?: string;
+  };
+  envelope: RtcSignalEnvelopeV1;
+  continuation: CallRelayContinuation;
+}
 
 /** This is the ONLY durable handoff record. No SDP, ICE, body or signed headers. */
 export interface CallRelayEffect {

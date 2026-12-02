@@ -12,8 +12,8 @@ import { createEdgeSqlDatabase } from "./edge-sql.ts";
 import { createCallHubPort } from "./call-hub-port.ts";
 import { CallSignalingRuntime } from "./call-signaling-runtime.ts";
 import type { OneTimeTicketStorage } from "./one-time-ticket.ts";
-import { CallRelayJournal } from "./call-relay-journal.ts";
-import type { CallService } from "./call-relay.ts";
+import { CallRelayJournal } from "./calls/call-relay-journal.ts";
+import type { CallService } from "./calls/call-relay.ts";
 
 /** Private to this Actor namespace; no shared DB or old DO data migration. */
 class CallActorStorage implements OneTimeTicketStorage {

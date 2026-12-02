@@ -5,7 +5,7 @@ import {
   parseCallRelayJob,
   parseCallRelayResult,
   type CallService,
-} from "./call-relay.ts";
+} from "./calls/call-relay.ts";
 
 /**
  * The outer Worker retains the authenticated inbound envelope in request memory

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { CallRelayJournal } from "../../runtime/call-relay-journal.ts";
+import { CallRelayJournal } from "../../runtime/calls/call-relay-journal.ts";
 import {
   CALL_RELAY_MAX_PENDING,
   callRelayResult,
   parseCallRelayEffect,
-} from "../../runtime/call-relay.ts";
+} from "../../runtime/calls/call-relay.ts";
 import type { DeferredCallRelay } from "../../runtime/call-hub-core.ts";
 import type { OneTimeTicketStorage } from "../../runtime/one-time-ticket.ts";
 
