@@ -58,6 +58,7 @@ import {
 } from "../../runtime/realtime-hub.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
 import { toApAttachments } from "../../lib/activitypub-helpers.ts";
+import { buildDmCreateActivity } from "./create-activity.ts";
 import { validateChatAttachments } from "../../lib/attachments.ts";
 import { logger } from "../../lib/logger.ts";
 import { isActorBlockedStrict } from "../../lib/blocklist.ts";
@@ -136,25 +137,6 @@ function validateContent(
     };
   }
   return content;
-}
-
-/**
- * Resolve a `user@domain` handle for a DM recipient. Prefers the stored
- * preferredUsername paired with the recipient's host, falling back to
- * deriving the handle from the actor id (`formatUsername`).
- */
-function resolveRecipientHandle(
-  preferredUsername: string | null,
-  apId: string,
-): string {
-  if (preferredUsername) {
-    try {
-      return `${preferredUsername}@${new URL(apId).host}`;
-    } catch {
-      // fall through to apId-derived handle
-    }
-  }
-  return formatUsername(apId);
 }
 
 /** Build a sender info object from a current-session actor. */
@@ -707,37 +689,19 @@ dm.post("/user/:encodedApId/messages", async (c) => {
 
   const isRecipientLocal = !!localActor;
   const deliveryActivityId = activityApId(baseUrl, generateId());
-  // Address the recipient with a Mention tag so remote servers (e.g. Mastodon)
-  // surface the DM as a notification. Prefer the stored preferredUsername, then
-  // fall back to deriving user@domain from the recipient actor id.
-  const recipientName = `@${resolveRecipientHandle(otherActor.preferredUsername, otherApId)}`;
-  const mentionTag = [
-    { type: "Mention", href: otherApId, name: recipientName },
-  ];
-  // Media is stored as an app-relative /media path; absolutize (and strip the
-  // internal r2_key) for the federated copy so the remote can fetch it.
-  const apAttachments = toApAttachments(attachments, baseUrl);
-  const remoteCreateActivity = !isRecipientLocal
-    ? {
-        "@context": "https://www.w3.org/ns/activitystreams",
-        id: deliveryActivityId,
-        type: "Create",
-        actor: actor.ap_id,
-        to: [otherApId],
-        tag: mentionTag,
-        object: {
-          id: apId,
-          type: "Note",
-          attributedTo: actor.ap_id,
-          to: [otherApId],
-          content,
-          ...(apAttachments.length > 0 ? { attachment: apAttachments } : {}),
-          published: now,
-          conversation: conversationId,
-          tag: mentionTag,
-        },
-      }
-    : null;
+  const remoteCreateActivity = buildDmCreateActivity({
+    baseUrl,
+    isRecipientLocal,
+    deliveryActivityId,
+    actor,
+    recipientApId: otherApId,
+    recipientPreferredUsername: otherActor.preferredUsername,
+    apId,
+    content,
+    attachments,
+    published: now,
+    conversationId,
+  });
 
   // Co-commit the message atomically. D1 has no interactive transactions; a
   // sequence of separate inserts could commit the Note without its
