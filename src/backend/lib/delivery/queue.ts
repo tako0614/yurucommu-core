@@ -79,8 +79,7 @@ export async function enqueueResolveForEndpointActors(
       buildEndpointRecoveryMessage(recovery.jobId, recovery.generation),
     );
   }
-  // Compatibility synchronous helper. Production HTTP invalidation always
-  // supplies its exact claim above, which owns resumable DB progress.
+  // Compatibility path for callers that provide activity and endpoint only.
   if (!queueAvailable(env)) return 0;
 
   const PAGE_SIZE = 200;

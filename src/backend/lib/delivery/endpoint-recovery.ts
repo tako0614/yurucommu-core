@@ -101,6 +101,20 @@ export function buildEndpointRecoveryMessage(
   };
 }
 
+/** Resume the recovery generation retained by the HTTP delivery claim. */
+export async function resumeEndpointRecovery(
+  db: Database,
+  env: Env,
+  jobId: string,
+  generation: string,
+): Promise<number> {
+  return continueEndpointRecovery(
+    db,
+    env,
+    buildEndpointRecoveryMessage(jobId, generation),
+  );
+}
+
 /** Queue signals are hints. Pending authority is consumed only by a DB page. */
 export async function enqueuePendingEndpointRecoveries(
   env: Env,
