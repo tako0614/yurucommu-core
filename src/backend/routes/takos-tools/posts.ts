@@ -12,16 +12,12 @@ import {
   actorIsBlockedBy,
   canViewerReadObjectFull,
 } from "../../lib/post-visibility.ts";
-import { purgeMediaBlobDeletionJobs } from "../../lib/object-delete-cascade.ts";
 import {
   MAX_POST_CONTENT_LENGTH,
   normalizeVisibility,
 } from "../posts/transformers.ts";
 import { prepareCreatedPostFederation } from "../posts/federation.ts";
-import {
-  buildPostDeletionBatch,
-  preparePostDeletion,
-} from "../posts/delete-mutation.ts";
+import { deleteAuthorizedPost } from "../posts/delete-mutation.ts";
 import { setPostLike } from "../../lib/post-like-mutation.ts";
 import { preparePostInsertStatements } from "../../lib/post-insert.ts";
 import {
@@ -203,26 +199,7 @@ export async function handleDeletePost(
     );
   }
 
-  const [cascade, preparedFederation] = await preparePostDeletion(
-    db,
-    c,
-    actor,
-    post,
-  );
-  const ops = buildPostDeletionBatch(
-    db,
-    actor,
-    post,
-    cascade,
-    preparedFederation,
-    "deferred",
-  );
-  await runBatch(db, ops);
-
-  // The irreversible external delete is last: failure leaks a blob instead of
-  // leaving a live post whose media has already been destroyed.
-  await purgeMediaBlobDeletionJobs(db, c.env.MEDIA, cascade.mediaKeys);
-  await preparedFederation.complete();
+  await deleteAuthorizedPost(db, c, actor, post, "deferred");
 
   return c.json(ok({ deleted: true }));
 }

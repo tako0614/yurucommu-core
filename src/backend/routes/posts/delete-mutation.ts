@@ -2,10 +2,14 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import {
   actors,
   objects,
+  runBatch,
   type D1Statement,
   type Database,
 } from "../../../db/index.ts";
-import { prepareObjectDeleteCascade } from "../../lib/object-delete-cascade.ts";
+import {
+  prepareObjectDeleteCascade,
+  purgeMediaBlobDeletionJobs,
+} from "../../lib/object-delete-cascade.ts";
 import type { Env } from "../../types.ts";
 import {
   prepareDeletedPostFederation,
@@ -17,13 +21,15 @@ type DeletionPost = DeletedPostFederationInput["post"];
 type DeletionActor = { readonly ap_id: string };
 type DeleteCascade = Awaited<ReturnType<typeof prepareObjectDeleteCascade>>;
 
-export function preparePostDeletion(
+/** Commit an authorized deletion before purging media and completing delivery. */
+export async function deleteAuthorizedPost(
   db: Database,
   request: { readonly env: Env },
   actor: DeletionActor,
   post: DeletionPost,
-) {
-  return Promise.all([
+  descriptorTiming: "eager" | "deferred",
+): Promise<void> {
+  const [cascade, federation] = await Promise.all([
     prepareObjectDeleteCascade(db, post.apId, request.env.MEDIA),
     prepareDeletedPostFederation({
       db,
@@ -32,10 +38,23 @@ export function preparePostDeletion(
       post,
     }),
   ]);
+  const statements = buildPostDeletionBatch(
+    db,
+    actor,
+    post,
+    cascade,
+    federation,
+    descriptorTiming,
+  );
+  await runBatch(db, statements);
+
+  // Read the purge binding only after the database has committed the removal.
+  await purgeMediaBlobDeletionJobs(db, request.env.MEDIA, cascade.mediaKeys);
+  await federation.complete();
 }
 
 /** Co-commit the cascade, delivery intents, post removal and counter repair. */
-export function buildPostDeletionBatch(
+function buildPostDeletionBatch(
   db: Database,
   actor: DeletionActor,
   post: DeletionPost,
