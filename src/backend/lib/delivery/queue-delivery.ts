@@ -56,7 +56,10 @@ import {
   DELIVERY_RECONCILE_DELAY_SECONDS,
   MAX_RECONCILE_ATTEMPTS,
 } from "./endpoint-jobs.ts";
-import { enqueueResolveForEndpointActors } from "./queue.ts";
+import {
+  beginEndpointRecovery,
+  resumeEndpointRecovery,
+} from "./endpoint-recovery.ts";
 import {
   type QueueEnv,
   requireQueue,
@@ -64,7 +67,6 @@ import {
   sendQueueMessage,
 } from "./queue-transport.ts";
 
-import { beginEndpointRecovery } from "./endpoint-recovery.ts";
 import { isActorBlockedStrict } from "../blocklist.ts";
 import { isRemoteActorTombstoned } from "../activitypub-actor-cache.ts";
 
@@ -651,13 +653,7 @@ export async function processDeliverEndpoint(
       });
       try {
         if (recoveryGeneration)
-          await enqueueResolveForEndpointActors(
-            db,
-            env,
-            job.activityApId,
-            endpoint,
-            { jobId: job.id, generation: recoveryGeneration },
-          );
+          await resumeEndpointRecovery(db, env, job.id, recoveryGeneration);
       } catch (e) {
         log.warn("Endpoint invalidation failed", {
           event: "delivery.endpoint.invalidation_failed",
