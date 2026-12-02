@@ -1,10 +1,6 @@
 import type {
-  D1Database,
   Fetcher,
-  KVNamespace,
   MessageBatch,
-  Queue,
-  R2Bucket,
   ScheduledController,
 } from "@cloudflare/workers-types";
 import { backendApp } from "./index.ts";
@@ -14,6 +10,7 @@ import type {
   DeliveryQueueMessageV1,
 } from "./lib/delivery/types.ts";
 import { runYurucommuRetention } from "./retention.ts";
+import type { CloudflareBindings } from "./runtime/cloudflare.ts";
 import type { EdgeQueueBatch } from "./runtime/edge-facades.ts";
 import {
   resolveRuntimeLane,
@@ -53,13 +50,7 @@ type PassthroughBindings = EnvVars & {
  */
 type WorkerBindings = PassthroughBindings &
   (
-    | {
-        DB: D1Database;
-        MEDIA?: R2Bucket;
-        KV: KVNamespace;
-        DELIVERY_QUEUE?: Queue<DeliveryQueueMessageV1>;
-        DELIVERY_DLQ?: Queue<DeliveryDlqMessageV1>;
-      }
+    | CloudflareBindings<DeliveryQueueMessageV1, DeliveryDlqMessageV1>
     | PortableWorkerBindings
   );
 
