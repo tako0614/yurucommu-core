@@ -188,22 +188,26 @@ export function wrapCloudflareMessageBatch<T>(
   };
 }
 
+/** Bindings accepted by the native Cloudflare adapter. */
+export interface CloudflareBindings<
+  DeliveryMessage = unknown,
+  DeadLetterMessage = unknown,
+> {
+  DB: D1Database;
+  KV: KVNamespace;
+  MEDIA?: R2Bucket;
+  ASSETS?: Fetcher;
+  DELIVERY_QUEUE?: Queue<DeliveryMessage>;
+  DELIVERY_DLQ?: Queue<DeadLetterMessage>;
+}
+
 /**
  * Wrap a native Cloudflare Workers binding env into the app's runtime
  * `Env` shape. The Hono app and all helper functions speak the runtime
  * `I*` contracts, so every binding flows through this adapter before
  * reaching app code. Pre-creates the drizzle wrapper as `DB_INSTANCE`.
  */
-export function wrapCloudflareBindings<
-  T extends {
-    DB: D1Database;
-    MEDIA?: R2Bucket;
-    KV: KVNamespace;
-    ASSETS?: Fetcher;
-    DELIVERY_QUEUE?: Queue<unknown>;
-    DELIVERY_DLQ?: Queue<unknown>;
-  },
->(
+export function wrapCloudflareBindings<T extends CloudflareBindings>(
   bindings: T,
 ): Omit<
   T,

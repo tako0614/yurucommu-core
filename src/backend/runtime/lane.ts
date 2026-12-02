@@ -42,14 +42,7 @@
  * documents. The declaration decides `MEDIA`.
  */
 
-import type {
-  D1Database,
-  Fetcher,
-  KVNamespace,
-  MessageBatch,
-  Queue,
-  R2Bucket,
-} from "@cloudflare/workers-types";
+import type { MessageBatch } from "@cloudflare/workers-types";
 
 import type { Database } from "../../db/index.ts";
 import {
@@ -70,6 +63,7 @@ import { wrapEdgeObjects } from "./edge-objects.ts";
 import {
   wrapCloudflareBindings,
   wrapCloudflareMessageBatch,
+  type CloudflareBindings,
 } from "./cloudflare.ts";
 import type { IKeyValueStore, IStaticAssets, ObjectStore } from "./types.ts";
 import type { IQueueBatch, IQueueProducer } from "./queue.ts";
@@ -199,14 +193,7 @@ export interface PortableWorkerBindings {
 }
 
 /** Bindings a Worker deployed straight to Cloudflare receives. */
-export interface CloudflareWorkerBindings {
-  DB: D1Database;
-  KV: KVNamespace;
-  MEDIA?: R2Bucket;
-  ASSETS?: Fetcher;
-  DELIVERY_QUEUE?: Queue<unknown>;
-  DELIVERY_DLQ?: Queue<unknown>;
-}
+export interface CloudflareWorkerBindings extends CloudflareBindings {}
 
 type WrappedRuntime<T> = Omit<
   T,
@@ -264,10 +251,7 @@ export function wrapRuntimeBindings<
         bindings as unknown as PortableWorkerBindings,
       ) as unknown as WrappedRuntime<T>)
     : (wrapCloudflareBindings(
-        bindings as unknown as CloudflareWorkerBindings & {
-          DB: D1Database;
-          KV: KVNamespace;
-        },
+        bindings as unknown as CloudflareWorkerBindings,
       ) as unknown as WrappedRuntime<T>);
 }
 
