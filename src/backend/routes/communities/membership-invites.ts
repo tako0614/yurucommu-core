@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { communityInvites } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import { formatUsername, generateId } from "../../federation-helpers.ts";
+import { formatUsername, generateId } from "../../lib/ap-ids.ts";
 import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import { fetchCommunityId, requireManager } from "./membership-shared.ts";
 

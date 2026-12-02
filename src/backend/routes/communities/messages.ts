@@ -26,11 +26,7 @@ import {
   type Database,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import {
-  formatUsername,
-  generateId,
-  safeJsonParse,
-} from "../../federation-helpers.ts";
+import { formatUsername, generateId, safeJsonParse } from "../../lib/ap-ids.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
 import {
   type ChatAttachment,

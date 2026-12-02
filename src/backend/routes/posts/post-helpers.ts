@@ -24,7 +24,7 @@ import {
   formatUsername,
   generateId,
   isLocal,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import {
   extractHashtags,
   extractMentions,

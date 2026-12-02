@@ -19,7 +19,8 @@ import {
   runBatch,
   type D1Statement,
 } from "../../../db/index.ts";
-import { isLocal, isSafeRemoteUrl } from "../../federation-helpers.ts";
+import { isLocal } from "../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import { isActorBlockedStrict } from "../blocklist.ts";
 import { planEndpointsFromActorCache } from "./planner.ts";
 import {

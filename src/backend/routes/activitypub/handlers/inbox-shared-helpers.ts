@@ -9,7 +9,7 @@ import {
   likes,
   objects,
 } from "../../../../db/index.ts";
-import { isLocal } from "../../../federation-helpers.ts";
+import { isLocal } from "../../../lib/ap-ids.ts";
 import { activityPubActorIdentityMatchesSql } from "../../../lib/activitypub-actor-identity-sql.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";
 import { isBoundedHttpActivityId } from "../../../lib/remote-activity-id.ts";

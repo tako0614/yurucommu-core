@@ -6,11 +6,7 @@ import {
   deliveryResolutions,
   follows,
 } from "../../../../db/index.ts";
-import {
-  activityApId,
-  generateId,
-  isLocal,
-} from "../../../federation-helpers.ts";
+import { activityApId, generateId, isLocal } from "../../../lib/ap-ids.ts";
 import { prepareDeliveryResolutionJobs } from "../../../lib/delivery/resolution-outbox.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";
 import { isActorBlockedStrict } from "../../../lib/blocklist.ts";

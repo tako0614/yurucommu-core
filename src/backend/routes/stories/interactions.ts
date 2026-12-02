@@ -17,7 +17,7 @@ import {
   generateId,
   isLocal,
   safeJsonParse,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
 import {
   buildAuthor,
   canViewerReadStory,

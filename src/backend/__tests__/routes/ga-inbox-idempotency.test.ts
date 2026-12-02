@@ -8,7 +8,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.ts";
 import type { Database } from "../../../db/index.ts";
 import { activities, actorCache, actors, objects } from "../../../db/index.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 
 // ---------------------------------------------------------------------------
 // GA-fix Wave-8 cluster INBOX-IDEMPOTENT

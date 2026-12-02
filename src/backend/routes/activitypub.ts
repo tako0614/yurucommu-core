@@ -4,8 +4,12 @@ import { and, count, eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
 import { actors, objects as objectsTable } from "../../db/index.ts";
 import { notDeleted } from "../../db/index.ts";
-import { actorApId, getDomain, safeJsonParse } from "../federation-helpers.ts";
-import { communityApId } from "../lib/ap-ids.ts";
+import {
+  actorApId,
+  communityApId,
+  getDomain,
+  safeJsonParse,
+} from "../lib/ap-ids.ts";
 import {
   getInstanceActor,
   INSTANCE_ACTOR_USERNAME,

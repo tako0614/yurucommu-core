@@ -1,6 +1,6 @@
 import { eq, sql, type SQL } from "drizzle-orm";
 import { objects, type Database } from "../../../../db/index.ts";
-import { isLocal } from "../../../federation-helpers.ts";
+import { isLocal } from "../../../lib/ap-ids.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";
 import { personalActorNotSuppressedSql } from "../../../lib/personal-actor-moderation.ts";
 import {

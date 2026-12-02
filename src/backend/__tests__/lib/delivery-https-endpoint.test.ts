@@ -6,7 +6,7 @@ import {
   actors,
   deliveryQueue,
 } from "../../../db/index.ts";
-import { generateKeyPair } from "../../federation-helpers.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import { assertSafeRemoteUrlResolved } from "../../lib/ssrf.ts";
 import { Bulkhead, upsertDeliveryJob } from "../../lib/delivery/queue.ts";
 import { processDeliverEndpoint } from "../../lib/delivery/queue-delivery.ts";

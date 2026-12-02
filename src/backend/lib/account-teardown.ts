@@ -61,7 +61,7 @@ import {
 import type { Database } from "../../db/index.ts";
 import type { Env } from "../types.ts";
 import type { ObjectStore } from "../runtime/types.ts";
-import { activityApId, generateId } from "../federation-helpers.ts";
+import { activityApId, generateId } from "../lib/ap-ids.ts";
 import { claimedMediaDeletionKeys } from "./media-deletion-claims.ts";
 import { chunkForInClause } from "./chunk.ts";
 import { snapshotAndEnqueueFollowerDeliveries } from "./delivery/queue-batching.ts";

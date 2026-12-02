@@ -4,7 +4,7 @@ import {
   assertSafeRemoteUrlResolved,
   isSafeRemoteUrl,
   type RemoteUrlSafetyOptions,
-} from "../federation-helpers.ts";
+} from "../lib/ssrf.ts";
 
 function localResolver(
   ips: string[],

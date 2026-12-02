@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import type { Database } from "../../../db/index.ts";
 import { actorCache, callSessions } from "../../../db/index.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import rtc from "../../routes/rtc/index.ts";
 import { createYurucommuBackendApp } from "../../index.ts";
 import { isSignalingAvailable } from "../../runtime/signaling-hub.ts";

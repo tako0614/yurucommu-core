@@ -24,7 +24,7 @@ import {
   isLocal,
   parseLimit,
   parseOffset,
-} from "../federation-helpers.ts";
+} from "../lib/ap-ids.ts";
 import {
   blockActor,
   blockDomain,

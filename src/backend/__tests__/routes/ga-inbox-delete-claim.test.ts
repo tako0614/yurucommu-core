@@ -16,7 +16,7 @@ import {
   runBatch,
 } from "../../../db/index.ts";
 import { activityDeleteCascadeStatements } from "../../lib/activity-delete-cascade.ts";
-import { generateKeyPair, signRequest } from "../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../lib/ap-signing.ts";
 import inboxRoutes from "../../routes/activitypub/inbox.ts";
 import { deleteObjectCascade } from "../../lib/object-delete-cascade.ts";
 import type { Env, Variables } from "../../types.ts";

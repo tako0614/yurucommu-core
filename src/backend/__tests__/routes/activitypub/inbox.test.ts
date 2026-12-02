@@ -14,7 +14,7 @@ import {
   reports,
 } from "../../../../db/index.ts";
 import inboxRoutes from "../../../routes/activitypub/inbox.ts";
-import { generateKeyPair, signRequest } from "../../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../../lib/ap-signing.ts";
 
 function createDbMock(publicKeyPem: string) {
   // Parse-rejection tests never reach the persistence layer. Keep this narrow

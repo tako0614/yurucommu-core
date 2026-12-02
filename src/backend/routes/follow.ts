@@ -12,10 +12,10 @@ import {
 import {
   formatUsername,
   isLocal,
-  isSafeRemoteUrl,
   parseLimit,
   parseOffset,
-} from "../federation-helpers.ts";
+} from "../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../lib/ssrf.ts";
 import {
   filterBlockedActorApIdsStrict,
   isActorBlockedStrict,

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { activities, actors, deliveryQueue } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
-import { generateKeyPair } from "../../federation-helpers.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import {
   enqueuePendingDeliveryEndpointJobs,
   type Bulkhead,

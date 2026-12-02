@@ -12,9 +12,9 @@ import {
   formatUsername,
   generateId,
   isLocal,
-  isSafeRemoteUrl,
   safeJsonParse,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import { toApAttachments } from "../../lib/activitypub-helpers.ts";
 import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import { prepareDeliveryResolutionJobs } from "../../lib/delivery/resolution-outbox.ts";

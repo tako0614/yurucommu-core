@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { assertSpyCalls, spy } from "#test/mock";
 import { remoteActorTombstones } from "../../db/index.ts";
 import inboxRoutes from "../routes/activitypub/inbox.ts";
-import { generateKeyPair, signRequest } from "../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../lib/ap-signing.ts";
 
 // Regression coverage for GA-fix cluster INBOX:
 //   #5  inbound activity must NOT be silently lost when a dispatch handler

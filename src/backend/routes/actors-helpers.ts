@@ -18,7 +18,7 @@ import {
   formatUsername,
   parseLimit,
   parseOffset,
-} from "../federation-helpers.ts";
+} from "../lib/ap-ids.ts";
 import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
 import { canonicalPersonalModerationActorId } from "../lib/personal-actor-moderation.ts";
 import { operatorActorNotBlockedSql } from "../lib/blocklist.ts";

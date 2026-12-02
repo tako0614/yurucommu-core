@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Env, Variables } from "../types.ts";
-import { actorApId, formatUsername } from "../federation-helpers.ts";
+import { actorApId, formatUsername } from "../lib/ap-ids.ts";
 import { verifyBootstrapOrPassword } from "../lib/crypto.ts";
 import {
   fetchUserInfo,

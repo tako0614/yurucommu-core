@@ -17,7 +17,7 @@ import {
   objects,
 } from "../../../../db/index.ts";
 import inboxRoutes from "../../../routes/activitypub/inbox.ts";
-import { generateKeyPair, signRequest } from "../../../federation-helpers.ts";
+import { generateKeyPair, signRequest } from "../../../lib/ap-signing.ts";
 
 /**
  * Shared-inbox (/ap/inbox) Follow routing.

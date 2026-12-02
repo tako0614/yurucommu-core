@@ -3,7 +3,7 @@ import type { Env, Variables } from "../../types.ts";
 import { and, eq, isNull } from "drizzle-orm";
 import { communities, instanceActor } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
-import { generateKeyPair } from "../../federation-helpers.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import type { RemoteFetchSigner } from "../../lib/activitypub-actor-cache.ts";
 import { logger } from "../../lib/logger.ts";
 

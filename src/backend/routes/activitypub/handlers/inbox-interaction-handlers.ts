@@ -14,7 +14,8 @@ import {
   activityApId,
   generateId,
   getDomain,
-} from "../../../federation-helpers.ts";
+  isLocal,
+} from "../../../lib/ap-ids.ts";
 import {
   type Activity,
   type InboundDatabaseAccess,
@@ -25,7 +26,6 @@ import {
   notifyLocalObjectOwner,
 } from "./inbox-shared-helpers.ts";
 import { fetchAndPersistAnnouncedNote } from "./inbox-content-handlers.ts";
-import { isLocal } from "../../../lib/ap-ids.ts";
 import { notDeleted } from "../../../../db/index.ts";
 import {
   actorSuppressesInteractionFrom,

@@ -39,11 +39,11 @@ import {
   formatUsername,
   generateId,
   isLocal,
-  isSafeRemoteUrl,
   objectApId,
   parseLimit,
   safeJsonParse,
-} from "../../federation-helpers.ts";
+} from "../../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import {
   MAX_DM_CONTENT_LENGTH,
   MAX_DM_PAGE_LIMIT,

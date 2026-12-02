@@ -10,7 +10,7 @@ import {
   type Database,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import { communityApId } from "../../federation-helpers.ts";
+import { communityApId } from "../../lib/ap-ids.ts";
 import { activityPubActorIdentityMatchesSql } from "../../lib/activitypub-actor-identity-sql.ts";
 
 export const managerRoles = new Set(["owner", "moderator"]);

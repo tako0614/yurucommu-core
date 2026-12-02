@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { activities, actors, deliveryQueue } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
-import { generateKeyPair } from "../../federation-helpers.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import {
   Bulkhead,
   purgeTerminalDeliveryEndpointJobs,

@@ -19,7 +19,7 @@ import {
   objectRecipients,
   objects,
 } from "../../../db/index.ts";
-import { formatUsername } from "../../federation-helpers.ts";
+import { formatUsername } from "../../lib/ap-ids.ts";
 import { chunkForInClause } from "../../lib/chunk.ts";
 import {
   isActorBlockedStrict,

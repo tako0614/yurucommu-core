@@ -12,7 +12,7 @@ import {
 } from "../../db/index.ts";
 import { createGuardedDatabase } from "../../db/guarded-writes.ts";
 import type { Env } from "../types.ts";
-import { generateId } from "../federation-helpers.ts";
+import { generateId } from "../lib/ap-ids.ts";
 import {
   AccountDeletionConflictError,
   isAccountDeletionWriteConflict,

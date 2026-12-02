@@ -23,12 +23,8 @@ import {
 } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import {
-  communityApId,
-  generateKeyPair,
-  parseLimit,
-  parseOffset,
-} from "../../federation-helpers.ts";
+import { communityApId, parseLimit, parseOffset } from "../../lib/ap-ids.ts";
+import { generateKeyPair } from "../../lib/ap-signing.ts";
 import {
   fetchCommunityId,
   memberWhere,

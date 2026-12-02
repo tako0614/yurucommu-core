@@ -7,7 +7,7 @@ import {
   type D1Statement,
   type Database,
 } from "../../db/index.ts";
-import { activityApId, generateId, isLocal } from "../federation-helpers.ts";
+import { activityApId, generateId, isLocal } from "../lib/ap-ids.ts";
 import type { PostAttachment, PostTag } from "./post-content-types.ts";
 import { admissionGuard } from "./account-deletion-admission.ts";
 

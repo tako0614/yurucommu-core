@@ -5,7 +5,7 @@ import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import { objectRecipients, objects } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import { safeJsonParse } from "../../federation-helpers.ts";
+import { safeJsonParse } from "../../lib/ap-ids.ts";
 import { chunkForInClause } from "../../lib/chunk.ts";
 import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
 

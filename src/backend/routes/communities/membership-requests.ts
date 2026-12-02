@@ -8,7 +8,7 @@ import {
   type D1Statement,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import { formatUsername, isLocal } from "../../federation-helpers.ts";
+import { formatUsername, isLocal } from "../../lib/ap-ids.ts";
 import {
   isActorBlockedStrict,
   operatorActorNotBlockedSql,

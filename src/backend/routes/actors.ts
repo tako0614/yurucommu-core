@@ -35,11 +35,11 @@ import {
   formatUsername,
   generateId,
   isLocal,
-  isSafeRemoteUrl,
   parseLimit,
   parseOffset,
   safeJsonParse,
-} from "../federation-helpers.ts";
+} from "../lib/ap-ids.ts";
+import { isSafeRemoteUrl } from "../lib/ssrf.ts";
 import { enqueueFanoutToFollowers } from "../lib/delivery/queue.ts";
 import { prepareDeliveryFanoutJob } from "../lib/delivery/fanout-outbox.ts";
 import {
