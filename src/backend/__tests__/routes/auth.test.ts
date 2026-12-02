@@ -378,66 +378,127 @@ test("mobile bearer logout revokes the host session", async () => {
   expect(await db.select().from(sessions)).toHaveLength(0);
 });
 
-test("OAuth token transport failure returns to login without creating a session or reusing the code", async () => {
-  const origin = "https://yuru.test";
-  const issuer = "https://accounts.test";
-  const { app, env, db } = await createAuthTestApp(
-    "",
+test.each([
+  [
+    "request failure",
     {
-      APP_URL: origin,
-      OIDC_ISSUER_URL: issuer,
-      OIDC_CLIENT_ID: "client",
+      phase: "request",
+      kind: "upstream_response_error",
     },
-    { existingOwner: false },
-  );
-  const login = await app.fetch(
-    new Request(`${origin}/api/auth/login/takos`),
-    env,
-  );
-  expect(login.status).toBe(302);
-  const authorization = new URL(login.headers.get("location")!);
-  expect(authorization.origin).toBe(issuer);
-  const state = authorization.searchParams.get("state");
-  const nonceCookie = login.headers.get("set-cookie")?.split(";")[0];
-  expect(state).toBeTruthy();
-  expect(nonceCookie).toStartWith("oauth_nonce=");
-  const callback = new URL("/api/auth/callback/takos", origin);
-  callback.search = new URLSearchParams({
-    code: "test-code",
-    state: state!,
-  }).toString();
-  const complete = () =>
-    app.fetch(
-      new Request(callback, { headers: { cookie: nonceCookie! } }),
+  ],
+  [
+    "HTTP refusal",
+    {
+      response: new Response("private-upstream-marker", {
+        status: 502,
+        statusText: "private-upstream-marker",
+      }),
+      phase: "response-status",
+      kind: "upstream_error",
+      status: 502,
+    },
+  ],
+  [
+    "malformed response body",
+    {
+      response: new Response("{private-upstream-marker"),
+      phase: "response-body",
+      kind: "upstream_response_error",
+    },
+  ],
+  [
+    "successful response without an access token",
+    {
+      response: Response.json({
+        access_token: null,
+        id_token: "private-upstream-marker",
+      }),
+      phase: "response-body",
+      kind: "invalid_token_response",
+    },
+  ],
+])(
+  "OAuth token %s returns to login without creating a session or reusing the code",
+  async (_name, { phase, kind, ...http }) => {
+    const origin = "https://yuru.test";
+    const issuer = "https://accounts.test";
+    const { app, env, db } = await createAuthTestApp(
+      "",
+      {
+        APP_URL: origin,
+        OIDC_ISSUER_URL: issuer,
+        OIDC_CLIENT_ID: "client",
+      },
+      { existingOwner: false },
+    );
+    const login = await app.fetch(
+      new Request(`${origin}/api/auth/login/takos`),
       env,
     );
-  const exchange = spyOn(globalThis, "fetch").mockRejectedValue(
-    new DOMException("The operation was aborted.", "AbortError"),
-  );
-  try {
-    const failed = await complete();
-    expect(failed.status).toBe(302);
-    expect(failed.headers.get("location")).toBe(
-      "/?error=token_exchange_failed",
-    );
-    expect(
-      failed.headers
-        .getSetCookie()
-        .some((cookie) => cookie.startsWith("session=")),
-    ).toBe(false);
-    const replayed = await complete();
-    expect(replayed.headers.get("location")).toBe("/?error=invalid_state");
-    expect(exchange).toHaveBeenCalledTimes(1);
-    expect(exchange).toHaveBeenCalledWith(
-      `${issuer}/oauth/token`,
-      expect.objectContaining({ method: "POST" }),
-    );
-    expect(await db.select().from(actors)).toHaveLength(0);
-    expect(await db.select().from(sessions)).toHaveLength(0);
-  } finally {
-    exchange.mockRestore();
-  }
-});
+    expect(login.status).toBe(302);
+    const authorization = new URL(login.headers.get("location")!);
+    expect(authorization.origin).toBe(issuer);
+    const state = authorization.searchParams.get("state");
+    const nonceCookie = login.headers.get("set-cookie")?.split(";")[0];
+    expect(state).toBeTruthy();
+    expect(nonceCookie).toStartWith("oauth_nonce=");
+    const callback = new URL("/api/auth/callback/takos", origin);
+    callback.search = new URLSearchParams({
+      code: "test-code",
+      state: state!,
+    }).toString();
+    const complete = () =>
+      app.fetch(
+        new Request(callback, { headers: { cookie: nonceCookie! } }),
+        env,
+      );
+    const exchange = spyOn(globalThis, "fetch");
+    if ("response" in http) {
+      exchange.mockResolvedValue(http.response);
+    } else {
+      exchange.mockRejectedValue(
+        new DOMException("private-upstream-marker", "AbortError"),
+      );
+    }
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failed = await complete();
+      expect(failed.status).toBe(302);
+      expect(failed.headers.get("location")).toBe(
+        "/?error=token_exchange_failed",
+      );
+      expect(
+        failed.headers
+          .getSetCookie()
+          .some((cookie) => cookie.startsWith("session=")),
+      ).toBe(false);
+      const diagnostic = log.mock.calls
+        .map(([line]) => String(line))
+        .find((line) => line.includes("auth.oauth.token_exchange_failed"));
+      expect(diagnostic).toContain(`"phase":"${phase}"`);
+      expect(diagnostic).toContain(`"error_kind":"${kind}"`);
+      expect(diagnostic).toMatch(/"elapsed_ms":\d+/);
+      if ("status" in http) {
+        expect(diagnostic).toContain(`"status":${http.status}`);
+      }
+      expect(diagnostic).not.toContain("private-upstream-marker");
+      expect(diagnostic).not.toContain(issuer);
+      expect(diagnostic).not.toContain("test-code");
+      const replayed = await complete();
+      expect(replayed.headers.get("location")).toBe("/?error=invalid_state");
+      expect(exchange).toHaveBeenCalledTimes(1);
+      expect(exchange).toHaveBeenCalledWith(
+        `${issuer}/oauth/token`,
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(await db.select().from(actors)).toHaveLength(0);
+      expect(await db.select().from(sessions)).toHaveLength(0);
+    } finally {
+      exchange.mockRestore();
+      log.mockRestore();
+    }
+  },
+);
 
 test.each(["put", "get", "delete"] as const)(
   "an OAuth state %s failure returns to sign-in without exchanging the code",
