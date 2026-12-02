@@ -1,82 +1,88 @@
 import { expect, test } from "bun:test";
+import { createClient } from "@libsql/client";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildLocalRuntimeEnvPassthrough, runMigrations } from "../server.ts";
+import {
+  openBunMigrationDatabase,
+  runMigrations,
+} from "../runtime/bun-migrations.ts";
+import { buildLocalRuntimeEnvPassthrough } from "../server.ts";
 
-function createMigrationDb(applied: string[] = []) {
-  const execCalls: string[] = [];
-  const markedApplied: string[] = [];
-  const finalizedStatements: string[] = [];
-
-  const rawDb = {
-    exec: (sql: string) => {
-      execCalls.push(sql);
-    },
-    prepare: (sql: string) => ({
-      all: () => applied.map((name) => ({ name })),
-      run: (name: string) => {
-        markedApplied.push(name);
-      },
-      get: () => undefined,
-      finalize: () => {
-        finalizedStatements.push(sql);
-      },
-    }),
-    transaction: <T>(fn: () => T) => fn,
-    changes: 0,
-    lastInsertRowId: 0,
-  };
-
-  const db = {
-    getRawDatabase: () => rawDb,
-  };
-
-  return { db, execCalls, markedApplied, finalizedStatements };
-}
-
-test("server migrations - executes each SQL migration as one script", async () => {
+test("Bun migrations share committed changes with libsql and skip applied scripts", async () => {
   const dir = await mkdtemp(join(tmpdir(), "yurucommu-migrations-"));
-  const sql = `
-    CREATE TABLE demo (value TEXT);
-    INSERT INTO demo (value) VALUES ('literal; semicolon');
-    -- comment with a semicolon;
-    CREATE TRIGGER demo_ai AFTER INSERT ON demo
-    BEGIN
-      UPDATE demo SET value = value || ';trigger';
-    END;
-  `;
-
   try {
-    await writeFile(`${dir}/001_semicolons.sql`, sql);
-    const { db, execCalls, markedApplied, finalizedStatements } =
-      createMigrationDb();
+    const databasePath = join(dir, "fixture.sqlite");
+    using db = openBunMigrationDatabase(databasePath);
+    const applicationDb = createClient({ url: `file:${databasePath}` });
+    try {
+      const firstMigration = join(dir, "001_semicolons.sql");
+      await writeFile(
+        firstMigration,
+        `CREATE TABLE demo (value TEXT);
+           CREATE TRIGGER demo_ai AFTER INSERT ON demo
+           BEGIN
+             UPDATE demo SET value = value || ';trigger';
+           END;
+           INSERT INTO demo (value) VALUES ('literal; semicolon');`,
+      );
+      await writeFile(
+        join(dir, "002_fts.sql"),
+        `BEGIN IMMEDIATE;
+           CREATE VIRTUAL TABLE messages USING fts5(body);
+           INSERT INTO messages (body) VALUES ('reopened');
+           COMMIT;`,
+      );
 
-    await runMigrations(db as never, dir);
+      expect(db.query("PRAGMA journal_mode").get()).toEqual({
+        journal_mode: "wal",
+      });
+      expect(db.query("PRAGMA synchronous").get()).toEqual({
+        synchronous: 1,
+      });
+      await runMigrations(db, dir);
+      await writeFile(firstMigration, "invalid SQL");
+      await runMigrations(db, dir);
 
-    expect(execCalls.length).toEqual(2);
-    expect(execCalls[1]).toEqual(sql);
-    expect(markedApplied).toEqual(["001_semicolons.sql"]);
-    expect(finalizedStatements.length).toEqual(2);
+      const demo = await applicationDb.execute("SELECT value FROM demo");
+      expect(demo.rows.map((row) => row.value)).toEqual([
+        "literal; semicolon;trigger",
+      ]);
+      const messages = await applicationDb.execute(
+        "SELECT body FROM messages WHERE messages MATCH 'reopened'",
+      );
+      expect(messages.rows.map((row) => row.body)).toEqual(["reopened"]);
+      const ledger = await applicationDb.execute(
+        "SELECT name FROM yurucommu_migrations ORDER BY id",
+      );
+      expect(ledger.rows.map((row) => row.name)).toEqual([
+        "001_semicolons.sql",
+        "002_fts.sql",
+      ]);
+    } finally {
+      applicationDb.close();
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test("server migrations - skips files already recorded as applied", async () => {
+test("Bun migrations roll back a failing script without recording it", async () => {
   const dir = await mkdtemp(join(tmpdir(), "yurucommu-migrations-"));
-
   try {
-    await writeFile(`${dir}/001_done.sql`, "CREATE TABLE done (id TEXT);");
-    const { db, execCalls, markedApplied } = createMigrationDb([
-      "001_done.sql",
-    ]);
-
-    await runMigrations(db as never, dir);
-
-    expect(execCalls.length).toEqual(1);
-    expect(markedApplied).toEqual([]);
+    using db = openBunMigrationDatabase(":memory:");
+    await writeFile(
+      join(dir, "001_fails.sql"),
+      "CREATE TABLE draft (value TEXT); INSERT INTO missing_table VALUES ('value');",
+    );
+    await expect(runMigrations(db, dir)).rejects.toThrow(
+      "no such table: missing_table",
+    );
+    expect(
+      db.query("SELECT name FROM sqlite_master WHERE name = 'draft'").get(),
+    ).toBeNull();
+    expect(db.query("SELECT name FROM yurucommu_migrations").all()).toEqual([]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
