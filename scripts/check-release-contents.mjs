@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -38,7 +38,8 @@ function requireFiles(label, files, required, errors) {
   }
 }
 
-const corePackage = readJson(resolve(repoRoot, "package.json"));
+const coreManifestPath = resolve(repoRoot, "package.json");
+const corePackage = readJson(coreManifestPath);
 const apiPackage = readJson(resolve(apiRoot, "package.json"));
 const errors = [];
 
@@ -65,26 +66,30 @@ if (latestMigration === undefined) {
   errors.push("No yurucommu-core SQL migration was found.");
 }
 
-const coreFiles = dryRunPackFiles(repoRoot);
 const apiFiles = dryRunPackFiles(apiRoot);
-requireFiles(
-  "Core",
-  coreFiles,
-  [
-    latestMigration ? `migrations/${latestMigration}` : undefined,
-    "migrations/0019_notification_push_delivery.sql",
-    "packages/api/src/lib/api/browser-push.ts",
-    "packages/api/src/lib/api/browser-push-binding.ts",
-    "packages/api/src/types/notification-push-url.ts",
-    "src/backend/lib/notification-push-gateway.ts",
-    "src/backend/lib/notification-push.ts",
-    "src/backend/lib/notification-pusher-contract.ts",
-    "src/backend/lib/notification-pushers.ts",
-    "src/backend/lib/web-push/delivery.ts",
-    "src/backend/routes/notification-pushers.ts",
-  ].filter(Boolean),
-  errors,
-);
+const coreSdkSource = "packages/api/src/";
+const sdkTestSource =
+  /(?:^|\/)__(?:fixtures|tests)__\/|(?:\.test|-fixtures)\.ts$/;
+
+// The standalone SDK historically emits this test fixture's declaration.
+// Keep its packaged path while using the production declarations to check Core.
+const sdkSources = [];
+for (const path of apiFiles) {
+  if (
+    !path.startsWith("dist/") ||
+    !path.endsWith(".d.ts") ||
+    path === "dist/lib/api/gateway-url-fixtures.d.ts"
+  ) {
+    continue;
+  }
+  const corePath =
+    coreSdkSource + path.slice("dist/".length, -".d.ts".length) + ".ts";
+  if (sdkTestSource.test(corePath)) {
+    errors.push(`API package contains SDK test declaration ${path}.`);
+  } else {
+    sdkSources.push(corePath);
+  }
+}
 requireFiles(
   "API",
   apiFiles,
@@ -97,6 +102,65 @@ requireFiles(
   errors,
 );
 
+const currentSdkRules = corePackage.files.filter(
+  (path) =>
+    path === "packages/api/src" ||
+    path.startsWith(coreSdkSource) ||
+    path.startsWith("!" + coreSdkSource),
+);
+sdkSources.sort();
+
+if (JSON.stringify(currentSdkRules) !== JSON.stringify(sdkSources)) {
+  if (process.argv.includes("--write") && errors.length === 0) {
+    const tracked = spawnSync("git", ["ls-files", "-z", "--", coreSdkSource], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if (tracked.error || tracked.status !== 0) {
+      throw new Error(
+        `Could not read the Git index: ${tracked.error ?? tracked.stderr}`,
+      );
+    }
+    const indexedSources = new Set(tracked.stdout.split("\0"));
+    const untracked = sdkSources.filter((path) => !indexedSources.has(path));
+    if (untracked.length > 0) {
+      throw new Error(
+        `Cannot add SDK paths outside the Git index:\n${untracked.join("\n")}`,
+      );
+    }
+    const firstSdkRule = corePackage.files.indexOf(currentSdkRules[0]);
+    corePackage.files = corePackage.files.filter(
+      (path) => !currentSdkRules.includes(path),
+    );
+    corePackage.files.splice(Math.max(firstSdkRule, 0), 0, ...sdkSources);
+    writeFileSync(
+      coreManifestPath,
+      JSON.stringify(corePackage, null, 2) + "\n",
+    );
+  } else {
+    errors.push(
+      "Core SDK files differ from the SDK declarations. After staging SDK sources and rebuilding, run bun run check:release-contents -- --write.",
+    );
+  }
+}
+
+const coreFiles = dryRunPackFiles(repoRoot);
+requireFiles(
+  "Core",
+  coreFiles,
+  [
+    latestMigration ? `migrations/${latestMigration}` : undefined,
+    "migrations/0019_notification_push_delivery.sql",
+    ...sdkSources,
+    "src/backend/lib/notification-push-gateway.ts",
+    "src/backend/lib/notification-push.ts",
+    "src/backend/lib/notification-pusher-contract.ts",
+    "src/backend/lib/notification-pushers.ts",
+    "src/backend/lib/web-push/delivery.ts",
+    "src/backend/routes/notification-pushers.ts",
+  ].filter(Boolean),
+  errors,
+);
 const apiBundle = readFileSync(resolve(apiRoot, "dist/index.js"), "utf8");
 for (const exportedName of [
   "fetchNotificationPusherPublicConfig",

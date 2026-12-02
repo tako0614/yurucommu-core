@@ -104,6 +104,28 @@ try {
       2,
     ) + "\n",
   );
+  const consumerTypes = join(consumerRoot, "client-types.ts");
+  await writeFile(
+    consumerTypes,
+    `import {
+  fetchTimeline as coreFetchTimeline,
+  type Actor as CoreActor,
+  type ApiTransport as CoreTransport,
+} from "@takosjp/yurucommu-core/client-api";
+import {
+  fetchTimeline,
+  type Actor,
+  type ApiTransport,
+} from "@takosjp/yurucommu-api";
+
+export const timelines: [typeof fetchTimeline, typeof coreFetchTimeline] = [
+  coreFetchTimeline,
+  fetchTimeline,
+];
+export const toCoreActor = (actor: Actor): CoreActor => actor;
+export const toStandaloneTransport = (transport: CoreTransport): ApiTransport => transport;
+`,
+  );
   await writeFile(
     join(consumerRoot, "verify.mjs"),
     `import { existsSync, readFileSync } from "node:fs";
@@ -164,6 +186,12 @@ const clientSpecifiers = [
   "@takosjp/yurucommu-core/client-api",
   "@takosjp/yurucommu-api",
 ];
+const clientExports = clientSpecifiers.map(
+  (specifier) => Object.keys(publicModules.get(specifier)).sort(),
+);
+if (JSON.stringify(clientExports[0]) !== JSON.stringify(clientExports[1])) {
+  throw new Error("packed Core client and standalone SDK exports differ");
+}
 for (const specifier of clientSpecifiers) {
   const client = publicModules.get(specifier);
   for (const name of ["createRealtimeClient", "CallClient", "fetchTimeline", "InvalidApiResponseError"]) {
@@ -316,6 +344,27 @@ console.log("packed core/API consumer verified: " + publicModules.size + " decla
     });
   }
   run("bun", ["verify.mjs"], { cwd: consumerRoot });
+
+  run(
+    "node",
+    [
+      resolve(repoRoot, "node_modules/typescript/bin/tsc"),
+      "--noEmit",
+      "--strict",
+      "--skipLibCheck",
+      "--target",
+      "ESNext",
+      "--module",
+      "Preserve",
+      "--moduleResolution",
+      "bundler",
+      "--allowImportingTsExtensions",
+      "--lib",
+      "ESNext,DOM,DOM.Iterable",
+      consumerTypes,
+    ],
+    { cwd: consumerRoot },
+  );
 
   const corePackageJson = JSON.parse(
     await readFile(join(repoRoot, "package.json"), "utf8"),
