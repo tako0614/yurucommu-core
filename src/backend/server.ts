@@ -19,9 +19,13 @@
  *   TAKOS_URL       - Optional Takos API base URL for proxy/tool integration
  */
 
-import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import process from "node:process";
-import { BunAssets, BunDatabase, BunStorage } from "./runtime/bun.ts";
+import { BunAssets, BunStorage } from "./runtime/bun.ts";
+import {
+  openBunMigrationDatabase,
+  runMigrations,
+} from "./runtime/bun-migrations.ts";
 import { MemoryKV } from "./runtime/memory-kv.ts";
 import type { Env, EnvVars } from "./types.ts";
 import type {
@@ -45,27 +49,6 @@ import type {
 } from "./runtime/queue.ts";
 
 const log = logger.child({ component: "server.bootstrap" });
-
-// ---------------------------------------------------------------------------
-// sqlite3 type definitions used by the local database adapter
-// ---------------------------------------------------------------------------
-
-/** Minimal interface for a sqlite3 prepared statement. */
-interface LocalSqlite3Statement {
-  get(...params: unknown[]): Record<string, unknown> | undefined;
-  all(...params: unknown[]): Record<string, unknown>[];
-  run(...params: unknown[]): void;
-  finalize?(): void;
-}
-
-/** Minimal interface for a sqlite3 database. */
-interface LocalSqlite3Database {
-  exec(sql: string): void;
-  prepare(sql: string): LocalSqlite3Statement;
-  transaction<T>(fn: () => T): () => T;
-  changes: number;
-  lastInsertRowId: number;
-}
 
 // ---------------------------------------------------------------------------
 // Runtime env helpers
@@ -371,8 +354,11 @@ async function createLocalServerEnv(config: {
   storagePath: string;
   assetsPath: string;
   appUrl: string;
-}): Promise<{ env: LocalServerEnv; rawDb: BunDatabase }> {
-  const db = BunDatabase.create(config.databasePath);
+}): Promise<{
+  env: LocalServerEnv;
+  migrationDb: ReturnType<typeof openBunMigrationDatabase>;
+}> {
+  const migrationDb = openBunMigrationDatabase(config.databasePath);
   const kv = new MemoryKV();
   const assets = BunAssets.create(config.assetsPath);
   const media = await BunStorage.create(config.storagePath);
@@ -394,7 +380,7 @@ async function createLocalServerEnv(config: {
     env.__localDeliveryQueueEnabled = true;
   }
 
-  return { env, rawDb: db };
+  return { env, migrationDb };
 }
 
 type LocalServerEnv = Pick<
@@ -409,113 +395,6 @@ type LocalServerEnv = Pick<
    */
   __localDeliveryQueueEnabled?: boolean;
 } & Partial<Record<(typeof ENV_PASSTHROUGH_KEYS)[number], string | undefined>>;
-
-// ---------------------------------------------------------------------------
-// Run migrations from SQL files
-// ---------------------------------------------------------------------------
-
-export async function runMigrations(
-  db: BunDatabase,
-  migrationsDir: string,
-): Promise<void> {
-  const entries: string[] = [];
-  for (const entry of await readdir(migrationsDir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.endsWith(".sql")) {
-      entries.push(entry.name);
-    }
-  }
-  entries.sort();
-
-  const rawDb = db.getRawDatabase() as LocalSqlite3Database;
-
-  // Throughput note: the connection is opened with WAL + synchronous=NORMAL
-  // (see BunDatabase.create), so each per-migration transaction below commits
-  // with a single fsync instead of one fsync per statement — what made a fresh
-  // self-host boot take minutes.
-
-  rawDb.exec(`
-    CREATE TABLE IF NOT EXISTS yurucommu_migrations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT UNIQUE NOT NULL,
-      applied_at TEXT DEFAULT (datetime('now'))
-    )
-  `);
-
-  const appliedStmt = rawDb.prepare("SELECT name FROM yurucommu_migrations");
-  let applied: Array<{ name: string }>;
-  try {
-    applied = appliedStmt.all() as Array<{ name: string }>;
-  } finally {
-    appliedStmt.finalize?.();
-  }
-  const appliedSet = new Set(applied.map((r) => r.name));
-
-  for (const file of entries) {
-    if (appliedSet.has(file)) {
-      log.debug("Migration already applied, skipping", {
-        event: "server.migration.skipped",
-        migration: file,
-      });
-      continue;
-    }
-
-    log.info("Applying migration", {
-      event: "server.migration.applying",
-      migration: file,
-    });
-    const sql = await readFile(`${migrationsDir}/${file}`, "utf8");
-
-    // If a migration file manages its own transaction, do not wrap it again —
-    // nesting BEGIN inside an open transaction is a SQLite error. Detect a
-    // leading BEGIN [IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION] anywhere in the
-    // file (ignoring SQL line comments / leading whitespace).
-    const ownsTransaction =
-      /(^|\n)\s*BEGIN(\s+(IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION))?\s*;/i.test(
-        sql,
-      );
-
-    // Wrap the schema change AND its migration ledger bookkeeping in one
-    // transaction so the whole file commits with a single fsync, and so a
-    // failure rolls back both the schema and the tracking record together.
-    // Use the driver's transaction() wrapper (BEGIN/COMMIT/ROLLBACK handled
-    // internally, committing with one fsync) rather than issuing BEGIN/COMMIT
-    // as separate exec scripts. If the migration file manages its own
-    // transaction, run it directly to avoid nesting BEGIN inside an open
-    // transaction (a SQLite error).
-    const applyMigration = () => {
-      rawDb.exec(sql);
-
-      const markAppliedStmt = rawDb.prepare(
-        "INSERT INTO yurucommu_migrations (name) VALUES (?)",
-      );
-      try {
-        markAppliedStmt.run(file);
-      } finally {
-        markAppliedStmt.finalize?.();
-      }
-    };
-
-    try {
-      if (ownsTransaction) {
-        applyMigration();
-      } else {
-        rawDb.transaction(applyMigration)();
-      }
-    } catch (e) {
-      log.error("Error executing migration", {
-        event: "server.migration.error",
-        migration: file,
-        error: e,
-      });
-      throw e;
-    }
-
-    log.info("Migration applied successfully", {
-      event: "server.migration.applied",
-      migration: file,
-    });
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Main
@@ -535,7 +414,7 @@ async function main() {
     /* ignore if exists */
   }
 
-  const { env, rawDb } = await createLocalServerEnv({
+  const { env, migrationDb } = await createLocalServerEnv({
     databasePath: DATABASE_PATH,
     storagePath: STORAGE_PATH,
     assetsPath: ASSETS_PATH,
@@ -561,7 +440,7 @@ async function main() {
     event: "server.migrations.running",
     migrationsPath: MIGRATIONS_PATH,
   });
-  await runMigrations(rawDb, MIGRATIONS_PATH);
+  await runMigrations(migrationDb, MIGRATIONS_PATH);
   log.info("Migrations complete", { event: "server.migrations.complete" });
 
   await startServer(env);

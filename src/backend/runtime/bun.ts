@@ -2,20 +2,15 @@
  * Bun Runtime Adapters
  *
  * These adapters provide implementations for Bun environments
- * using Bun's native SQLite, filesystem, and in-memory stores.
+ * using the filesystem and in-memory stores.
  */
 
 import type {
-  FirstResult,
-  IDatabase,
   ObjectStore,
   ObjectStoreBody,
   ObjectStoreObject,
   ObjectStorePutOptions,
   IStaticAssets,
-  PreparedStatement,
-  QueryResult,
-  RunResult,
 } from "./types.ts";
 import type { FileHandle } from "node:fs/promises";
 import {
@@ -24,8 +19,7 @@ import {
 } from "./node-paths.ts";
 import { MemoryKV } from "./memory-kv.ts";
 import { isBackendPath } from "../lib/backend-paths.ts";
-import { loadBunSqlite } from "./compat-bun/types.ts";
-import type { BunRuntime, BunSQLiteDatabase } from "./compat-bun/types.ts";
+import type { BunRuntime } from "./compat-bun/types.ts";
 import path from "node:path";
 import {
   createBunStorageLeaseOwner,
@@ -42,7 +36,6 @@ import {
 } from "./bun-storage-files.ts";
 
 declare const Bun: BunRuntime;
-declare const require: (specifier: string) => unknown;
 
 // Re-export MemoryKV as it works in Bun too.
 export { MemoryKV };
@@ -290,122 +283,6 @@ function parseObjectMetadata(valueText: string): {
         ? legacyContentType
         : undefined;
   return contentType === undefined ? {} : { contentType };
-}
-
-/**
- * Bun SQLite Database Adapter (using bun:sqlite)
- */
-export class BunDatabase implements IDatabase {
-  private db: BunSQLiteDatabase;
-
-  constructor(db: unknown) {
-    this.db = db as BunSQLiteDatabase;
-  }
-
-  static create(filename: string = ":memory:"): BunDatabase {
-    const Database = loadBunSqlite(require);
-    const db = new Database(filename);
-    db.exec("PRAGMA journal_mode = WAL");
-    // synchronous=NORMAL pairs with WAL to avoid an fsync on every statement.
-    // Set once at connection open (a connection-level setting) so a fresh
-    // self-host boot does not auto-commit+fsync per migration statement.
-    db.exec("PRAGMA synchronous = NORMAL");
-    // Foreign keys are intentionally left OFF (SQLite's per-connection default)
-    // so the Bun/libsql engine matches Cloudflare D1, which ignores the FK
-    // constraints declared in the migrations. Remote actors live in
-    // actor_cache (never in actors), yet objects.attributed_to / follows.* /
-    // likes.* / announces.* FK-reference actors(ap_id); enabling enforcement
-    // would make every inbound federated activity from a remote actor violate
-    // the FK and fail to insert. Referential cleanup is handled at the app
-    // level by deleteObjectCascade()/delete-cascade.ts, identically on D1.
-    return new BunDatabase(db);
-  }
-
-  prepare(query: string): PreparedStatement {
-    return new BunPreparedStatement(this.db, query);
-  }
-
-  getRawDatabase(): unknown {
-    return this.db;
-  }
-
-  async exec(query: string): Promise<void> {
-    this.db.exec(query);
-  }
-
-  async batch<T = unknown>(
-    statements: PreparedStatement[],
-  ): Promise<QueryResult<T>[]> {
-    const results: QueryResult<T>[] = [];
-    this.db.transaction(() => {
-      for (const stmt of statements) {
-        if (stmt instanceof BunPreparedStatement) {
-          const result = stmt.runSync();
-          results.push({
-            results: [] as T[],
-            success: true,
-            meta: { changes: result.changes },
-          });
-        }
-      }
-    })();
-    return results;
-  }
-}
-
-/**
- * Bun SQLite Prepared Statement Adapter
- */
-class BunPreparedStatement implements PreparedStatement {
-  private db: BunSQLiteDatabase;
-  private query: string;
-  private boundValues: unknown[] = [];
-
-  constructor(db: BunSQLiteDatabase, query: string) {
-    this.db = db;
-    this.query = query;
-  }
-
-  bind(...values: unknown[]): PreparedStatement {
-    this.boundValues = values;
-    return this;
-  }
-
-  async first<T = unknown>(colName?: string): Promise<FirstResult<T>> {
-    const stmt = this.db.prepare(this.query);
-    const row = stmt.get(...this.boundValues) as Record<string, unknown> | null;
-    if (!row) return null;
-    if (colName) return row[colName] as T;
-    return row as T;
-  }
-
-  async all<T = unknown>(): Promise<QueryResult<T>> {
-    const stmt = this.db.prepare(this.query);
-    const rows = stmt.all(...this.boundValues) as T[];
-    return {
-      results: rows,
-      success: true,
-    };
-  }
-
-  async run(): Promise<RunResult> {
-    const result = this.runSync();
-    return {
-      success: true,
-      meta: {
-        changes: result.changes,
-        last_row_id: result.lastInsertRowid,
-      },
-    };
-  }
-
-  runSync(): { changes: number; lastInsertRowid: number } {
-    const stmt = this.db.prepare(this.query);
-    return stmt.run(...this.boundValues) as {
-      changes: number;
-      lastInsertRowid: number;
-    };
-  }
 }
 
 /**
