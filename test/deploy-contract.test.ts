@@ -1,8 +1,18 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = new URL("..", import.meta.url).pathname;
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 function repositoryFiles(
   root: string,
@@ -23,7 +33,7 @@ function repositoryFiles(
 test("package-family deploy entrypoint exposes a side-effect-free contract", () => {
   const result = Bun.spawnSync({
     cmd: ["bun", "scripts/deploy.mjs", "--contract"],
-    cwd: new URL("..", import.meta.url).pathname,
+    cwd: repoRoot,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -116,12 +126,77 @@ test("standalone publisher refuses mutation without check-only", () => {
   );
 });
 
-test("deploy preserves indeterminate state after publish readback failure", () => {
-  const source = readFileSync(join(repoRoot, "scripts/deploy.mjs"), "utf8");
-  expect(source).toMatch(
-    /catch\s*\(error\)[\s\S]*?error\?\.targetTouched\s*===\s*true[\s\S]*?targetTouched\s*=\s*true/u,
-  );
-  expect(source).toMatch(
-    /targetTouched\s*\?[\s\S]*?status:\s*targetTouched\s*\?\s*"INDETERMINATE"/u,
-  );
-});
+const childFixture = fileURLToPath(
+  new URL("./fixtures/deploy-failure.mjs", import.meta.url),
+);
+
+test.each(["BLOCKED", "INDETERMINATE"])(
+  "deploy reports %s when fake package publication fails",
+  (scenario) => {
+    const directory = mkdtempSync(join(tmpdir(), "core-deploy-failure-"));
+    const bin = join(directory, "bin");
+    const traceFile = join(directory, "trace.log");
+    try {
+      mkdirSync(bin);
+      writeFileSync(traceFile, "");
+      for (const tool of ["git", "bun", "npm", "tar"]) {
+        writeFileSync(
+          join(bin, tool),
+          '#!/bin/sh\nexec "$YURUCOMMU_TEST_RELEASE_BUN" --no-env-file "$YURUCOMMU_TEST_RELEASE_SCRIPT" "${0##*/}" "$@"\n',
+          { mode: 0o700 },
+        );
+      }
+      const result = Bun.spawnSync({
+        cmd: [process.execPath, "--no-env-file", childFixture],
+        cwd: directory,
+        env: {
+          PATH: bin,
+          TMPDIR: directory,
+          TMP: directory,
+          TEMP: directory,
+          YURUCOMMU_TEST_RELEASE_BUN: process.execPath,
+          YURUCOMMU_TEST_RELEASE_SCRIPT: childFixture,
+          YURUCOMMU_TEST_RELEASE_DIR: directory,
+          YURUCOMMU_TEST_RELEASE_SCENARIO: scenario,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const stderr = new TextDecoder().decode(result.stderr);
+      const trace = readFileSync(traceFile, "utf8").trim().split("\n");
+      expect(result.exitCode, stderr).toBe(1);
+      const reportStart = stderr.lastIndexOf("\n{");
+      expect(reportStart, stderr).toBeGreaterThanOrEqual(0);
+      const report = JSON.parse(stderr.slice(reportStart));
+      expect(report).toMatchObject({
+        kind: "takos.package-candidate@v1",
+        status: scenario,
+        actions: [],
+      });
+      expect(
+        report.packages.map((entry: { name: string }) => entry.name),
+      ).toEqual(["@takosjp/yurucommu-core", "@takosjp/yurucommu-api"]);
+
+      const beforePublish = [
+        "complete gate",
+        "exact tarball check",
+        "authentication",
+      ];
+      if (scenario === "BLOCKED") {
+        expect(stderr).toContain("fixture authentication failure");
+        expect(stderr).toContain("deploy failed before the npm target changed");
+        expect(trace).toEqual(beforePublish);
+      } else {
+        expect(stderr).toContain("registry integrity readback failed");
+        expect(stderr).toContain("deploy failed after the npm target changed");
+        expect(trace).toEqual([
+          ...beforePublish,
+          "fake Core upload",
+          "fake Core readback",
+        ]);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
