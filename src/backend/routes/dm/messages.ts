@@ -5,6 +5,7 @@
 import { Hono } from "hono";
 import { mediaReferenceError } from "../../lib/errors.ts";
 import { and, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import type { BatchDatabase, D1Batch } from "../../../db/database.ts";
 import type { Database } from "../../../db/index.ts";
 import {
   hasObservedReads,
@@ -63,10 +64,6 @@ import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 import { activityDeleteCascadeStatements } from "../../lib/activity-delete-cascade.ts";
 
 const log = logger.child({ component: "dm.messages" });
-
-// `.batch` lives only on the concrete D1/libsql subclasses, not the Database
-// union; reach it through a narrow structural cast (matching the other routes).
-type Batchable = { batch: (stmts: unknown[]) => Promise<unknown> };
 
 const dm = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -758,7 +755,7 @@ dm.post("/user/:encodedApId/messages", async (c) => {
     conversationId,
     published: now,
   });
-  const batchOps = isRecipientLocal
+  const batchOps: D1Batch = isRecipientLocal
     ? [
         noteStmt,
         db
@@ -795,7 +792,7 @@ dm.post("/user/:encodedApId/messages", async (c) => {
       ];
 
   try {
-    await (db as unknown as Batchable).batch(batchOps);
+    await (db as BatchDatabase).batch(batchOps);
   } catch (e) {
     const mediaError = mediaReferenceError(e);
     if (mediaError) throw mediaError;
