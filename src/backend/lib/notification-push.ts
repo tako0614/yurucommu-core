@@ -515,51 +515,36 @@ export async function processNotificationPushJob(
     const attempts = job.attempts + 1;
     const lastError =
       errors.join("; ").slice(0, 1024) || "retryable gateway failure";
-    if (attempts >= MAX_NOTIFICATION_PUSH_ATTEMPTS) {
-      const failed = await db
-        .update(notificationPushJobs)
-        .set({
-          status: "failed",
-          processingToken: null,
-          attempts,
-          pendingPusherIdsJson: JSON.stringify([...new Set(retryIds)]),
-          lastError,
-          updatedAt: new Date().toISOString(),
-        })
-        .where(processingLeaseWhere(lease));
-      if (affectedRowCount(failed) === 0) {
-        message.ack();
-        return;
-      }
+    const delaySeconds =
+      attempts >= MAX_NOTIFICATION_PUSH_ATTEMPTS
+        ? null
+        : Math.max(
+            retryAfterSeconds,
+            Math.min(12 * 60 * 60, 30 * 2 ** Math.max(0, attempts - 1)),
+          );
+    const retryDeadline =
+      delaySeconds === null
+        ? {}
+        : {
+            nextAttemptAt: new Date(
+              Date.now() + delaySeconds * 1000,
+            ).toISOString(),
+          };
+    const updated = await recordPushFailure(db, lease, attempts, () => ({
+      pendingPusherIdsJson: JSON.stringify([...new Set(retryIds)]),
+      ...retryDeadline,
+      lastError,
+    }));
+    if (affectedRowCount(updated) === 0) {
+      message.ack();
+      return;
+    }
+    if (delaySeconds === null) {
       log.error("Notification push exhausted its retry budget", {
         event: "notification.push.exhausted",
         jobId: job.id,
         attempts,
       });
-      message.ack();
-      return;
-    }
-
-    const delaySeconds = Math.max(
-      retryAfterSeconds,
-      Math.min(12 * 60 * 60, 30 * 2 ** Math.max(0, attempts - 1)),
-    );
-    const nextAttemptAt = new Date(
-      Date.now() + delaySeconds * 1000,
-    ).toISOString();
-    const retryScheduled = await db
-      .update(notificationPushJobs)
-      .set({
-        status: "retry_wait",
-        processingToken: null,
-        attempts,
-        pendingPusherIdsJson: JSON.stringify([...new Set(retryIds)]),
-        nextAttemptAt,
-        lastError,
-        updatedAt: new Date().toISOString(),
-      })
-      .where(processingLeaseWhere(lease));
-    if (affectedRowCount(retryScheduled) === 0) {
       message.ack();
       return;
     }
@@ -575,39 +560,22 @@ export async function processNotificationPushJob(
             ),
           }
         : {};
-    if (attempts >= MAX_NOTIFICATION_PUSH_ATTEMPTS) {
-      const failed = await db
-        .update(notificationPushJobs)
-        .set({
-          status: "failed",
-          processingToken: null,
-          attempts,
-          ...remaining,
-          lastError: errorText.slice(0, 1024),
-          updatedAt: new Date().toISOString(),
-        })
-        .where(processingLeaseWhere(lease));
-      if (affectedRowCount(failed) === 0) {
-        message.ack();
-        return;
-      }
-      message.ack();
-      return;
-    }
-    const delaySeconds = Math.min(12 * 60 * 60, 30 * 2 ** (attempts - 1));
-    const retryScheduled = await db
-      .update(notificationPushJobs)
-      .set({
-        status: "retry_wait",
-        processingToken: null,
-        attempts,
-        ...remaining,
-        nextAttemptAt: new Date(Date.now() + delaySeconds * 1000).toISOString(),
-        lastError: errorText.slice(0, 1024),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(processingLeaseWhere(lease));
-    if (affectedRowCount(retryScheduled) === 0) {
+    const delaySeconds =
+      attempts >= MAX_NOTIFICATION_PUSH_ATTEMPTS
+        ? null
+        : Math.min(12 * 60 * 60, 30 * 2 ** (attempts - 1));
+    const updated = await recordPushFailure(db, lease, attempts, () => ({
+      ...remaining,
+      ...(delaySeconds === null
+        ? {}
+        : {
+            nextAttemptAt: new Date(
+              Date.now() + delaySeconds * 1000,
+            ).toISOString(),
+          }),
+      lastError: errorText.slice(0, 1024),
+    }));
+    if (affectedRowCount(updated) === 0 || delaySeconds === null) {
       message.ack();
       return;
     }
@@ -714,6 +682,29 @@ async function unreadCountForProduct(
     )
     .get();
   return Number(row?.count ?? 0);
+}
+
+function recordPushFailure(
+  db: Database,
+  lease: ProcessingLease,
+  attempts: number,
+  detailsForUpdate: () => {
+    pendingPusherIdsJson?: string;
+    nextAttemptAt?: string;
+    lastError: string;
+  },
+) {
+  const update = db.update(notificationPushJobs);
+  const details = detailsForUpdate();
+  return update
+    .set({
+      status: details.nextAttemptAt === undefined ? "failed" : "retry_wait",
+      processingToken: null,
+      attempts,
+      ...details,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(processingLeaseWhere(lease));
 }
 
 async function finishJob(
