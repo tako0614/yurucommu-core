@@ -33,6 +33,7 @@ import {
   literalSearchContains,
   postContentSearchPredicate,
 } from "../lib/post-content-search.ts";
+import { extractHashtagOccurrences } from "../lib/hashtags.ts";
 import { parseWebFinger } from "../lib/activitypub-validators.ts";
 import { cacheRemoteActorDocument } from "../lib/activitypub-actor-cache.ts";
 import { logger } from "../lib/logger.ts";
@@ -148,28 +149,6 @@ function postOrderByDrizzle(sort: PostSort) {
     ];
   }
   return [desc(objects.published), desc(objects.apId)];
-}
-
-// Canonical hashtag tokenizer. Shared by trending and hashtag search so the two
-// agree on what is a WHOLE hashtag token — a content `LIKE '%#tag%'` alone treats
-// "#go" as matching "#golang" (a substring), which is wrong for both surfaces.
-// The character class MUST match the one used by storage/federation
-// (transformers.ts extractHashtags) and the web linkifier (post-tokens.ts), which
-// both use full Unicode word chars (\p{L}\p{N}_). A narrower class here would let
-// a non-CJK tag (Korean / Cyrillic / accented Latin / Greek / …) render as a link
-// and federate but be un-findable by search/trending (and #café would mis-segment
-// to #caf), silently diverging the three layers.
-const HASHTAG_TOKEN_REGEX = /#([\p{L}\p{N}_]+)/gu;
-
-/** Extract the lowercased hashtag tokens (without the leading '#') from content. */
-function extractHashtags(content: string): string[] {
-  const tags: string[] = [];
-  HASHTAG_TOKEN_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = HASHTAG_TOKEN_REGEX.exec(content)) !== null) {
-    tags.push(match[1].toLowerCase());
-  }
-  return tags;
 }
 
 // Ceiling on the hashtag-search candidate scan. The `LIKE '%#tag%'` prefilter
@@ -650,7 +629,7 @@ search.get("/hashtag/:tag", async (c) => {
   }
 
   const matched = candidates.filter((p) =>
-    extractHashtags(p.content || "").includes(tagLower),
+    extractHashtagOccurrences(p.content || "").includes(tagLower),
   );
 
   const total = matched.length;
@@ -707,7 +686,7 @@ search.get(
     // and hashtag search consistent on what counts as a tag).
     const hashtagCounts: Record<string, number> = {};
     for (const post of posts) {
-      for (const tagName of extractHashtags(post.content || "")) {
+      for (const tagName of extractHashtagOccurrences(post.content || "")) {
         hashtagCounts[tagName] = (hashtagCounts[tagName] || 0) + 1;
       }
     }

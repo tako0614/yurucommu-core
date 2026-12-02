@@ -11,6 +11,7 @@ export const MAX_POST_SUMMARY_LENGTH = 500;
 // community-chat validators); re-exported here for the existing post-route and
 // inbound-handler importers.
 export { boundAttachmentsJson, MAX_ATTACHMENTS, MAX_ATTACHMENTS_JSON_LENGTH };
+export { extractHashtags } from "../../lib/hashtags.ts";
 
 /** Truncate a string to `max` characters (no-op when already within bounds). */
 export function truncate(s: string, max: number): string {
@@ -144,24 +145,6 @@ const MENTION_REGEX = /@([a-zA-Z0-9_]+(?:@[a-zA-Z0-9.-]+)?)/g;
 export function extractMentions(content: string): string[] {
   const matches = Array.from(content.matchAll(MENTION_REGEX), (m) => m[1]);
   return [...new Set(matches)];
-}
-
-// Unicode-aware hashtag body (matches the web client tokenizer), so Japanese
-// tags like #海の日 federate as AS2 Hashtag tags too.
-const HASHTAG_REGEX = /#([\p{L}\p{N}_]+)/gu;
-
-export function extractHashtags(content: string): string[] {
-  const matches = Array.from(content.matchAll(HASHTAG_REGEX), (m) => m[1]);
-  // De-duplicate case-insensitively, keeping first-seen casing.
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const tag of matches) {
-    const key = tag.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(tag);
-  }
-  return out;
 }
 
 export function formatPost(
