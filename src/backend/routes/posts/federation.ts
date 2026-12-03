@@ -31,10 +31,12 @@ import {
   preparePersistAndFanout,
   preparePersistAndFanoutToCommunity,
   type CommunityAddressingTarget,
-  type MentionFailure,
-  type PostAttachment,
-  type PostTag,
-  type ProcessMentionsResult,
+} from "./activity-fanout.ts";
+import type {
+  MentionFailure,
+  PostAttachment,
+  PostTag,
+  ProcessMentionsResult,
 } from "./queries.ts";
 
 const log = logger.child({ component: "posts.federation" });
