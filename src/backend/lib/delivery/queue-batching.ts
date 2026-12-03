@@ -55,13 +55,11 @@ import {
 } from "./queue-transport.ts";
 import { logger } from "../logger.ts";
 import {
-  buildResolveActorMessage,
   claimDeliveryResolutionJob,
   completeDeliveryResolutionJob,
   deferDeliveryResolutionJob,
   enqueueDeliveryResolutionJobs,
   enqueuePendingDeliveryResolutionJobs,
-  MAX_RESOLVE_ATTEMPTS,
   retryDeliveryResolutionJob,
 } from "./resolution-outbox.ts";
 import {
@@ -70,6 +68,10 @@ import {
   getDeliveryFanoutState,
   resetDeliveryFanoutJob,
 } from "./fanout-outbox.ts";
+import {
+  settleManagedResolutionFailure,
+  startLegacyResolutionRetry,
+} from "./resolution-failure.ts";
 
 const DELIVERY_HTTP_TIMEOUT_MS = 8000;
 const log = logger.child({ component: "delivery.batching" });
@@ -695,71 +697,25 @@ export async function processResolveActor(
   if (!cached || stale) {
     try {
       await fetchAndCacheRemoteActor(db, msg.recipientActorApId);
-    } catch (e) {
+    } catch (error) {
+      const failure = { msg, error, log };
       if (managedClaim) {
-        const result = await retryDeliveryResolutionJob(db, managedClaim, e);
-        const nextAttempt = managedClaim.attempts + 1;
-        if (!result.owned) {
-          message.ack();
-          return;
-        }
-        if (result.terminal) {
-          log.warn("resolve_actor giving up after max attempts", {
-            event: "delivery.resolve_actor.exhausted",
-            actor: msg.recipientActorApId,
-            activityId: msg.activityId,
-            attempts: nextAttempt,
-            error: e,
-          });
-          message.ack();
-          return;
-        }
-        log.warn("resolve_actor fetch failed", {
-          event: "delivery.resolve_actor.failed",
-          actor: msg.recipientActorApId,
-          activityId: msg.activityId,
-          attempt: nextAttempt,
-          error: e,
-        });
-        // The retry intent is already durable. Ask the current queue message to
-        // retry too; if that signal is lost, the outbox sweep republishes it.
-        message.retry({ delaySeconds: 60 });
-        return;
-      }
-
-      // Bound the retry: a permanently-unresolvable recipient (dead host,
-      // persistent 5xx, SSRF-blocked) must NOT re-enqueue a fresh resolve_actor
-      // every 60s forever. Give up after MAX_RESOLVE_ATTEMPTS so the activity is
-      // dropped for that recipient instead of churning the queue indefinitely.
-      const nextAttempt = (msg.attempts ?? 0) + 1;
-      if (nextAttempt > MAX_RESOLVE_ATTEMPTS) {
-        log.warn("resolve_actor giving up after max attempts", {
-          event: "delivery.resolve_actor.exhausted",
-          actor: msg.recipientActorApId,
-          activityId: msg.activityId,
-          attempts: nextAttempt,
-          error: e,
-        });
+        const result = await retryDeliveryResolutionJob(
+          db,
+          managedClaim,
+          error,
+        );
+        settleManagedResolutionFailure(
+          failure,
+          result,
+          managedClaim.attempts,
+          message,
+        );
+      } else {
+        const send = startLegacyResolutionRetry(failure, env);
+        if (send) await send;
         message.ack();
-        return;
       }
-      log.warn("resolve_actor fetch failed", {
-        event: "delivery.resolve_actor.failed",
-        actor: msg.recipientActorApId,
-        activityId: msg.activityId,
-        attempt: nextAttempt,
-        error: e,
-      });
-      await sendQueueMessage(
-        env,
-        buildResolveActorMessage(
-          msg.activityId,
-          msg.recipientActorApId,
-          nextAttempt,
-        ),
-        60,
-      );
-      message.ack();
       return;
     }
   }
