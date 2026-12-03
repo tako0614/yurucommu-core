@@ -6,7 +6,7 @@ import {
   validateActor,
 } from "./response.ts";
 import type { ApiReadOptions } from "./fetch.ts";
-import { normalizeActor } from "./normalize.ts";
+import { normalizeActor } from "./normalize-actor.ts";
 import { apiFetch, assertOk } from "./fetch.ts";
 
 export interface RecommendedUser {
