@@ -3,7 +3,8 @@
  *
  * Re-exports all ActivityPub user inbox handlers from domain-specific modules:
  * - inbox-follow-handlers: Follow/Accept/Reject/Undo
- * - inbox-content-handlers: Create/Delete/Update/Move
+ * - inbox-content-handlers: Create/Delete/Update
+ * - inbox-move-handler: Move
  * - inbox-interaction-handlers: Like/Announce/Add/Remove/Block/Flag
  */
 
@@ -15,14 +16,15 @@ export {
   handleUndo,
 } from "./inbox-follow-handlers.ts";
 
-// Create/Delete/Update/Move + CreateStory
+// Create/Delete/Update + CreateStory
 export {
   handleCreate,
   handleCreateStory,
   handleDelete,
-  handleMove,
   handleUpdate,
 } from "./inbox-content-handlers.ts";
+
+export { handleMove } from "./inbox-move-handler.ts";
 
 // Like/Announce/Add/Remove/Block/Flag
 export {
