@@ -1,5 +1,5 @@
 import type { Env } from "./types.ts";
-import { enqueuePendingNotificationPushJobs } from "./lib/notification-push.ts";
+import { enqueuePendingNotificationPushJobs } from "./lib/notification-push-outbox.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
 import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
