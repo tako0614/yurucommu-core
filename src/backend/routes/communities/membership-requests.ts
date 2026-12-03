@@ -8,6 +8,7 @@ import {
   type D1Statement,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
+import { prepareUnbanMemberStatement } from "../../lib/community-bans.ts";
 import { formatUsername, isLocal } from "../../lib/ap-ids.ts";
 import {
   isActorBlockedStrict,
@@ -18,7 +19,6 @@ import { batchLoadActorInfo } from "../../lib/actor-display-info.ts";
 import {
   fetchCommunityId,
   prepareAddMemberStatements,
-  prepareUnbanMemberStatement,
   requireManager,
 } from "./membership-shared.ts";
 
