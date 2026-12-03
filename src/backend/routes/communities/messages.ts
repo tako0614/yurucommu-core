@@ -38,7 +38,10 @@ import {
   MEMBERSHIP_REQUIRED_VISIBILITIES,
 } from "../../lib/community-visibility.ts";
 import { admissionGuard } from "../../lib/account-deletion-admission.ts";
-import { bytesToHex } from "../../lib/hex.ts";
+import {
+  defineOwnedMessageRevision,
+  formatOwnedMessageETag,
+} from "../../lib/owned-message-revision.ts";
 import { createGuardedDatabase } from "../../../db/guarded-writes.ts";
 import { rateLimit, RateLimitConfigs } from "../../middleware/rate-limit.ts";
 import {
@@ -231,34 +234,25 @@ async function findOwnedGroupMessage(
   return { message, communityApId: community.apId };
 }
 
-async function groupMessageRevision(
-  message: OwnedGroupMessage,
-  communityApId: string,
-) {
-  const value = JSON.stringify([
-    communityApId,
-    message.apId,
-    message.attributedTo,
-    message.content,
-    message.published,
-    message.updated,
-    message.attachmentsJson,
-    message.toJson,
-    message.ccJson,
-    message.audienceJson,
-    message.conversation,
-    message.visibility,
-    message.isLocal,
-  ]);
-  return (
-    "group-message-v1:" +
-    bytesToHex(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-      ),
-    )
+const { revision: groupMessageRevision, ifMatchError: groupRevisionError } =
+  defineOwnedMessageRevision(
+    "group-message-v1",
+    (message: OwnedGroupMessage, communityApId: string) => [
+      communityApId,
+      message.apId,
+      message.attributedTo,
+      message.content,
+      message.published,
+      message.updated,
+      message.attachmentsJson,
+      message.toJson,
+      message.ccJson,
+      message.audienceJson,
+      message.conversation,
+      message.visibility,
+      message.isLocal,
+    ],
   );
-}
 
 function guardGroupMessage(
   db: Database,
@@ -308,14 +302,6 @@ function guardGroupMessage(
   );
 }
 
-function groupRevisionError(header: string | undefined, revision: string) {
-  if (header === undefined) return undefined; // Preserve legacy callers.
-  if (!/^"group-message-v1:[a-f0-9]{64}"$/.test(header))
-    return { error: "Invalid If-Match", status: 400 as const };
-  if (header !== JSON.stringify(revision))
-    return { error: "message_changed", status: 409 as const };
-}
-
 // Author-only exact readback, including messages outside the latest page.
 messagesRouter.get("/:identifier/messages/:messageId", async (c) => {
   c.header("cache-control", "no-store");
@@ -339,7 +325,7 @@ messagesRouter.get("/:identifier/messages/:messageId", async (c) => {
     );
   const { message, communityApId } = found,
     revision = await groupMessageRevision(message, communityApId);
-  c.header("etag", JSON.stringify(revision));
+  c.header("etag", formatOwnedMessageETag(revision));
   return c.json({
     revision,
     community_ap_id: communityApId,
