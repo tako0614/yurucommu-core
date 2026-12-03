@@ -44,35 +44,11 @@ import {
   type RemoteActorDocument,
 } from "./activitypub-validators.ts";
 import { normalizeActivityPubActorId } from "./activitypub-actor-identity.ts";
-
-/**
- * The signing identity used to HTTP-sign an outbound actor GET so instances
- * running in authorized-fetch / secure mode (which 401 unsigned GETs) will
- * serve the actor document. `keyId` must resolve to a publicly-fetchable key
- * (e.g. the instance actor's `#main-key`) so the remote can verify us.
- */
-export interface RemoteFetchSigner {
-  keyId: string;
-  privateKeyPem: string;
-}
-
-/**
- * Load the instance actor's signing identity straight from the DB (there is
- * exactly one instance actor row per deployment), WITHOUT lazy-creating it.
- * Returns null if the row does not exist yet — callers then fall back to an
- * unsigned fetch. Used by paths that have only a `db` handle (e.g. inbound
- * signature verification) and not the request context the lazy-creating
- * `getInstanceFetchSigner(c)` needs.
- */
-export async function getInstanceFetchSignerByDb(
-  db: Database,
-): Promise<RemoteFetchSigner | null> {
-  const row = await db.query.instanceActor.findFirst({
-    columns: { apId: true, privateKeyPem: true },
-  });
-  if (!row?.privateKeyPem) return null;
-  return { keyId: `${row.apId}#main-key`, privateKeyPem: row.privateKeyPem };
-}
+import type { RemoteFetchSigner } from "./instance-actor.ts";
+export {
+  getInstanceFetchSignerByDb,
+  type RemoteFetchSigner,
+} from "./instance-actor.ts";
 
 const DEFAULT_FETCH_TIMEOUT_MS = 15000;
 
