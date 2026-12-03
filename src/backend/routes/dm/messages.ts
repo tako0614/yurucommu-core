@@ -25,7 +25,10 @@ import {
 } from "../../../db/index.ts";
 import { createGuardedDatabase } from "../../../db/guarded-writes.ts";
 import { admissionGuard } from "../../lib/account-deletion-admission.ts";
-import { bytesToHex } from "../../lib/hex.ts";
+import {
+  defineOwnedMessageRevision,
+  formatOwnedMessageETag,
+} from "../../lib/owned-message-revision.ts";
 import {
   prepareDeliveryResolutionJobs,
   enqueueDeliveryResolutionJobs,
@@ -161,8 +164,8 @@ async function findOwnedDmMessage(
 type OwnedDmMessage = typeof objects.$inferSelect;
 
 /** A content/authority snapshot, not a secret or a durable schema revision. */
-async function ownedDmRevision(message: OwnedDmMessage) {
-  const value = JSON.stringify([
+const { revision: ownedDmRevision, ifMatchError: revisionError } =
+  defineOwnedMessageRevision("dm-v1", (message: OwnedDmMessage) => [
     message.apId,
     message.attributedTo,
     message.content,
@@ -174,15 +177,6 @@ async function ownedDmRevision(message: OwnedDmMessage) {
     message.conversation,
     message.communityApId,
   ]);
-  return (
-    "dm-v1:" +
-    bytesToHex(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-      ),
-    )
-  );
-}
 
 function guardedOwnedDm(db: Database, message: OwnedDmMessage) {
   const same = and(
@@ -204,14 +198,6 @@ function guardedOwnedDm(db: Database, message: OwnedDmMessage) {
       () => new OwnedMessageChangedError(),
     ),
   );
-}
-
-function revisionError(header: string | undefined, revision: string) {
-  if (header === undefined) return undefined; // Preserve older callers' contract.
-  if (!/^"dm-v1:[a-f0-9]{64}"$/.test(header))
-    return { error: "Invalid If-Match", status: 400 as const };
-  if (header !== JSON.stringify(revision))
-    return { error: "message_changed", status: 409 as const };
 }
 
 async function prepareDmMutationDelivery(
@@ -656,7 +642,7 @@ dm.get("/messages/:messageId", async (c) => {
       ? c.json({ error: "owned_dm_not_found", code: "owned_dm_not_found" }, 404)
       : c.json({ error: message.error }, message.status);
   const revision = await ownedDmRevision(message);
-  c.header("etag", JSON.stringify(revision));
+  c.header("etag", formatOwnedMessageETag(revision));
   return c.json({
     revision,
     message: {
