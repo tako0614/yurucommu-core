@@ -8,13 +8,12 @@ import {
   communityMembers,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
+import { isMemberBanned, unbanMember } from "../../lib/community-bans.ts";
 import {
   fetchCommunityDetails,
-  isMemberBanned,
   memberWhere,
   removeMemberAtomic,
   removeOwnerIfAnotherExists,
-  unbanMember,
 } from "./membership-shared.ts";
 import { isUniqueConstraintError } from "../../lib/parse-helpers.ts";
 import { logger } from "../../lib/logger.ts";

@@ -9,7 +9,7 @@ import {
 } from "../../../../db/index.ts";
 import { activityPubActorIdentityMatchesSql } from "../../../lib/activitypub-actor-identity-sql.ts";
 import { communityRequiresMembership } from "../../../lib/community-visibility.ts";
-import { isMemberBanned } from "../../communities/membership-shared.ts";
+import { isMemberBanned } from "../../../lib/community-bans.ts";
 import { findFollowByFollowerIdentity } from "./inbox-shared-helpers.ts";
 
 export type InboundCommunityTarget = {

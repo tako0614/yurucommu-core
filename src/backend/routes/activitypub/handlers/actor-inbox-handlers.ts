@@ -23,7 +23,7 @@ import {
 
 import { InboundObjectDeletionConflict } from "../../../lib/inbound-object-deletion.ts";
 import { severFollowDirection } from "../../../lib/follow-edge-mutations.ts";
-import { isMemberBanned } from "../../communities/membership-shared.ts";
+import { isMemberBanned } from "../../../lib/community-bans.ts";
 import {
   boundInboundContent,
   boundInboundNoteAttachmentsJson,
