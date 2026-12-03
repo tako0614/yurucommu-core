@@ -6,7 +6,12 @@
  */
 
 import { and, eq, or } from "drizzle-orm";
-import { bookmarks, objects, runBatch } from "../../../db/index.ts";
+import {
+  bookmarks,
+  objects,
+  runBatch,
+  type Database,
+} from "../../../db/index.ts";
 import { objectApId } from "../../lib/ap-ids.ts";
 import {
   actorIsBlockedBy,
@@ -204,6 +209,24 @@ export async function handleDeletePost(
   return c.json(ok({ deleted: true }));
 }
 
+function findToolInteractionPost(c: ToolContext, db: Database, postId: string) {
+  return db
+    .select({
+      apId: objects.apId,
+      visibility: objects.visibility,
+      attributedTo: objects.attributedTo,
+      toJson: objects.toJson,
+      ccJson: objects.ccJson,
+      audienceJson: objects.audienceJson,
+      communityApId: objects.communityApId,
+      type: objects.type,
+      endTime: objects.endTime,
+    })
+    .from(objects)
+    .where(toolPostWhereByIdOrApId(c.env.APP_URL, postId))
+    .get();
+}
+
 export async function handleLikePost(
   c: ToolContext,
   input: Input,
@@ -221,21 +244,7 @@ export async function handleLikePost(
   // unentitled actor who merely learns a followers-only / direct / private-
   // community post's apId must not be able to like it (which would bump
   // like_count and leak the post's existence). 404 when not readable.
-  const post = await db
-    .select({
-      apId: objects.apId,
-      visibility: objects.visibility,
-      attributedTo: objects.attributedTo,
-      toJson: objects.toJson,
-      ccJson: objects.ccJson,
-      audienceJson: objects.audienceJson,
-      communityApId: objects.communityApId,
-      type: objects.type,
-      endTime: objects.endTime,
-    })
-    .from(objects)
-    .where(toolPostWhereByIdOrApId(c.env.APP_URL, postId))
-    .get();
+  const post = await findToolInteractionPost(c, db, postId);
   // Block-gate too (the read-gate passes for any public post, so it alone does
   // not stop a blocked actor): an actor the author blocked must not bump the
   // author's like_count, mirroring the canonical like route (interactions.ts).
@@ -277,21 +286,7 @@ export async function handleBookmarkPost(
 
   if (!postId) return c.json(errRequired("Post ID"), 400);
 
-  const post = await db
-    .select({
-      apId: objects.apId,
-      visibility: objects.visibility,
-      attributedTo: objects.attributedTo,
-      toJson: objects.toJson,
-      ccJson: objects.ccJson,
-      audienceJson: objects.audienceJson,
-      communityApId: objects.communityApId,
-      type: objects.type,
-      endTime: objects.endTime,
-    })
-    .from(objects)
-    .where(toolPostWhereByIdOrApId(c.env.APP_URL, postId))
-    .get();
+  const post = await findToolInteractionPost(c, db, postId);
   if (!post) return c.json(errNotFound("Post"), 404);
 
   if (
