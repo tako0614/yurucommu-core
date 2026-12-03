@@ -1,5 +1,6 @@
 import { logger } from "./logger.ts";
 import { bytesToHex } from "./hex.ts";
+import { formatUsernameFromApId } from "../../../packages/api/src/types/actor-handle.ts";
 
 const utilsLog = logger.child({ component: "utils" });
 
@@ -106,16 +107,8 @@ export function formatUsername(
   preferredUsername?: string | null,
 ): string {
   const preferred = cleanPreferredUsername(preferredUsername);
-  try {
-    const url = new URL(apId);
-    if (preferred) return `${preferred}@${url.host}`;
-    const match = url.pathname.match(/\/(?:users|groups)\/([^/]+)\/?$/u);
-    if (match) return `${match[1]}@${url.host}`;
-  } catch {
-    // Retained legacy rows must remain displayable/removable even if their id
-    // predates the current absolute-URL validation boundary.
-  }
-  return preferred || apId;
+  // Retained legacy rows still need a label when their actor ID is not a URL.
+  return formatUsernameFromApId(apId, preferred) ?? (preferred || apId);
 }
 
 /** Always return a non-empty primary label for an actor roster row. */

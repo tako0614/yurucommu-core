@@ -11,7 +11,7 @@ import {
 } from "./response.ts";
 import type { ApiReadOptions } from "./fetch.ts";
 import type { DMMessage, MediaAttachment } from "../../types/index.ts";
-import { normalizeActor } from "./normalize.ts";
+import { normalizeActor } from "./normalize-actor.ts";
 import {
   ApiError,
   apiDelete,
