@@ -13,7 +13,12 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import type {
+  BatchDatabase,
+  D1Batch,
+  D1Statement,
+  Database,
+} from "../../db/database.ts";
 import {
   activities,
   accountDeletionTargets,
@@ -44,7 +49,6 @@ import {
   mediaBlobDeletionJobs,
   insertMany,
   runBatch,
-  type D1Statement,
   mobilePushRegistrations,
   mutes,
   notificationArchived,
@@ -58,7 +62,6 @@ import {
   storyViews,
   storyVotes,
 } from "../../db/index.ts";
-import type { Database } from "../../db/index.ts";
 import type { Env } from "../types.ts";
 import type { ObjectStore } from "../runtime/types.ts";
 import { activityApId, generateId } from "../lib/ap-ids.ts";
@@ -69,17 +72,6 @@ import { logger } from "./logger.ts";
 import { deleteActivitiesCascade } from "./activity-delete-cascade.ts";
 
 const log = logger.child({ component: "actors" });
-
-// D1 has no interactive transactions, but both the D1 and libsql drivers
-// expose an atomic `db.batch([...])` surface. Keep follow-edge removal and its
-// counter reconciliation in one batch so a retry can never observe counters
-// updated while the edge is still present.
-type BatchStatement = BatchItem<"sqlite">;
-interface BatchableDb {
-  batch(
-    statements: readonly [BatchStatement, ...BatchStatement[]],
-  ): Promise<unknown>;
-}
 
 /**
  * Claim supported, unreferenced uploads before purging their backing objects.
@@ -126,8 +118,7 @@ export async function purgeActorMediaUploads(
       })),
       { conflict: "ignore" },
     );
-    if (statements.length)
-      await runBatch(db, statements as [D1Statement, ...D1Statement[]]);
+    if (statements.length) await runBatch(db, statements as Readonly<D1Batch>);
   }
   const claimed = await claimedMediaDeletionKeys(db, keys);
   // Unknown historical identities, unresolved puts/backfill and surviving
@@ -177,7 +168,7 @@ export async function finalizeActorDeletion(
   await actorDeletionUpdate(db, apId);
 }
 
-function actorDeletionUpdate(db: Database, apId: string): BatchStatement {
+function actorDeletionUpdate(db: Database, apId: string): D1Statement {
   return db
     .update(actors)
     .set({
@@ -197,7 +188,7 @@ function actorDeletionUpdate(db: Database, apId: string): BatchStatement {
       role: "member",
       deletedAt: nowIso(),
     })
-    .where(eq(actors.apId, apId)) as unknown as BatchStatement;
+    .where(eq(actors.apId, apId));
 }
 
 /**
@@ -210,17 +201,13 @@ export async function finalizeActorDeletionAndSessions(
   apId: string,
   sessionActorIds: string[],
 ): Promise<void> {
-  const statements: BatchStatement[] = [actorDeletionUpdate(db, apId)];
+  const statements: D1Batch = [actorDeletionUpdate(db, apId)];
   for (const chunk of chunkForInClause(sessionActorIds)) {
     statements.push(
-      db
-        .delete(sessions)
-        .where(inArray(sessions.memberId, chunk)) as unknown as BatchStatement,
+      db.delete(sessions).where(inArray(sessions.memberId, chunk)),
     );
   }
-  await (db as unknown as BatchableDb).batch(
-    statements as [BatchStatement, ...BatchStatement[]],
-  );
+  await (db as BatchDatabase).batch(statements);
 }
 
 /**
@@ -351,7 +338,7 @@ export async function teardownActor(
   // Keep both updates and the edge delete in one atomic batch. If a later
   // teardown step fails, a retry sees either the original edge+counts or the
   // fully removed edge+reconciled counts — never a half-applied decrement.
-  await (db as unknown as BatchableDb).batch([
+  await (db as BatchDatabase).batch([
     db
       .update(actors)
       .set({ followerCount: sql`${actors.followerCount} - 1` })
@@ -408,7 +395,7 @@ export async function teardownActor(
   // Reconcile like/announce/share counters on OTHER actors' objects together
   // with deleting this actor's edges. If a delete fails after a counter update,
   // a retry must not see the surviving edge and apply the same decrement again.
-  await (db as unknown as BatchableDb).batch([
+  await (db as BatchDatabase).batch([
     db
       .update(objects)
       .set({ likeCount: sql`${objects.likeCount} - 1` })
@@ -708,7 +695,7 @@ export async function teardownActor(
     const retired = new Set(retiredCommunityApIds);
     for (const membership of memberships) {
       const communityApId = membership.communityApId;
-      const statements: BatchStatement[] = [
+      const statements: D1Batch = [
         db
           .update(communities)
           .set({ memberCount: sql`${communities.memberCount} - 1` })
@@ -728,7 +715,7 @@ export async function teardownActor(
                   ),
               ),
             ),
-          ) as unknown as BatchStatement,
+          ),
       ];
       if (retired.has(communityApId)) {
         statements.push(
@@ -739,27 +726,19 @@ export async function teardownActor(
                 eq(follows.followerApId, communityApId),
                 eq(follows.followingApId, communityApId),
               ),
-            ) as unknown as BatchStatement,
+            ),
           db
             .delete(communityJoinRequests)
-            .where(
-              eq(communityJoinRequests.communityApId, communityApId),
-            ) as unknown as BatchStatement,
+            .where(eq(communityJoinRequests.communityApId, communityApId)),
           db
             .delete(communityInvites)
-            .where(
-              eq(communityInvites.communityApId, communityApId),
-            ) as unknown as BatchStatement,
+            .where(eq(communityInvites.communityApId, communityApId)),
           db
             .delete(communityBans)
-            .where(
-              eq(communityBans.communityApId, communityApId),
-            ) as unknown as BatchStatement,
+            .where(eq(communityBans.communityApId, communityApId)),
           db
             .delete(dmCommunityReadStatus)
-            .where(
-              eq(dmCommunityReadStatus.communityApId, communityApId),
-            ) as unknown as BatchStatement,
+            .where(eq(dmCommunityReadStatus.communityApId, communityApId)),
         );
       }
       statements.push(
@@ -770,11 +749,9 @@ export async function teardownActor(
               eq(communityMembers.actorApId, apId),
               eq(communityMembers.communityApId, communityApId),
             ),
-          ) as unknown as BatchStatement,
+          ),
       );
-      await (db as unknown as BatchableDb).batch(
-        statements as [BatchStatement, ...BatchStatement[]],
-      );
+      await (db as BatchDatabase).batch(statements);
     }
   }
 
