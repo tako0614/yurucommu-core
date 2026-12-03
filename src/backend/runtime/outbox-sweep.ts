@@ -3,7 +3,7 @@ import type { Logger } from "../lib/logger.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "../lib/delivery/fanout-outbox.ts";
 import { enqueuePendingDeliveryEndpointJobs } from "../lib/delivery/endpoint-jobs.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "../lib/delivery/resolution-outbox.ts";
-import { enqueuePendingNotificationPushJobs } from "../lib/notification-push.ts";
+import { enqueuePendingNotificationPushJobs } from "../lib/notification-push-outbox.ts";
 
 /** Flush one pass of outbox work after a request or primary queue batch. */
 export async function runOutboxSweep(

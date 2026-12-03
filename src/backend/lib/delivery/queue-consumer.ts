@@ -23,10 +23,8 @@ import {
   deliveryFanoutIntentFromMessage,
   failDeliveryFanoutJob,
 } from "./fanout-outbox.ts";
-import {
-  processNotificationPushJob,
-  recoverDeadLetteredNotificationPushJob,
-} from "../notification-push.ts";
+import { processNotificationPushJob } from "../notification-push.ts";
+import { recoverDeadLetteredNotificationPushJob } from "../notification-push-outbox.ts";
 import { runOutboxSweep } from "../../runtime/outbox-sweep.ts";
 
 const log = logger.child({ component: "delivery.queue" });
