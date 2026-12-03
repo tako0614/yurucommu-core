@@ -70,6 +70,7 @@ import {
 import {
   commitNoteProjection,
   foldAdmittedNoteUpdates,
+  isLiveRemoteNoteByActor,
   normalizeNoteUpdatePatch,
   noteAddressList as addressList,
   noteVisibility as classifyInboundNoteVisibility,
@@ -429,14 +430,7 @@ export async function handleCreate(
       const db = dependencies.getDb();
       if (await hasTerminalNoteDeletion(db, actor, objectId)) return;
       const retained = await readNoteProjection(db, objectId);
-      if (
-        retained &&
-        (retained.type !== "Note" ||
-          retained.isLocal !== 0 ||
-          retained.deletedAt !== null ||
-          !isSameActivityPubActor(retained.attributedTo, actor))
-      )
-        return;
+      if (retained && !isLiveRemoteNoteByActor(retained, actor)) return;
       // This Create really committed once but another writer removed its Note.
       // Complete that delivery without emitting a ghost or resurrecting it.
       if (
@@ -503,13 +497,7 @@ async function createInboundObject(
   const before = await readNoteProjection(db, objectId);
   if (!before && activity.id && window.creationActivityId === activity.id)
     return;
-  if (
-    before &&
-    (before.type !== "Note" ||
-      before.isLocal !== 0 ||
-      before.deletedAt !== null ||
-      !isSameActivityPubActor(before.attributedTo, actor))
-  )
+  if (before && !isLiveRemoteNoteByActor(before, actor))
     throw new InboundNoteIdentityConflict();
   const directRecipients = specificRecipientAddresses(addressing);
   const base: NoteProjection = before
@@ -959,14 +947,7 @@ export async function fetchAndPersistAnnouncedNote(
 
   const window = await loadInboundNoteUpdateWindow(db, attributedTo, objectId);
   const before = await readNoteProjection(db, objectId);
-  if (
-    before &&
-    (before.type !== "Note" ||
-      before.isLocal !== 0 ||
-      before.deletedAt !== null ||
-      !isSameActivityPubActor(before.attributedTo, attributedTo))
-  )
-    return false;
+  if (before && !isLiveRemoteNoteByActor(before, attributedTo)) return false;
   const base: NoteProjection = before ?? {
     apId: objectId,
     type: "Note",
