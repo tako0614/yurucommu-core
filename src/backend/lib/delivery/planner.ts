@@ -30,7 +30,7 @@ export type PlanEndpointsResult = {
 
 type ActorCacheRow = {
   apId: string;
-  inbox: string;
+  inbox: string | null;
   sharedInbox: string | null;
   lastFetchedAt: string;
 };
@@ -48,8 +48,8 @@ function isActorCacheFresh(row: ActorCacheRow, nowMs: number): boolean {
   return nowMs - lastFetched < DELIVERY_ENDPOINT_CACHE_TTL_MS;
 }
 
-function chooseEndpoint(
-  row: ActorCacheRow,
+export function chooseDeliveryEndpoint(
+  row: Pick<ActorCacheRow, "inbox" | "sharedInbox">,
 ): { endpoint: string; usedSharedInbox: boolean } | null {
   const shared = row.sharedInbox;
   if (shared && isSafeRemoteUrl(shared)) {
@@ -152,7 +152,7 @@ export async function planEndpointsFromActorCache(
     const row = byApId.get(apId);
     // Treat missing, stale, or unresolvable actors as unknown for resolve_actor jobs.
     const chosen =
-      row && isActorCacheFresh(row, nowMs) ? chooseEndpoint(row) : null;
+      row && isActorCacheFresh(row, nowMs) ? chooseDeliveryEndpoint(row) : null;
     if (!chosen) {
       unknownRecipients.push(apId);
       continue;

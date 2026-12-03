@@ -20,9 +20,11 @@ import {
   type D1Statement,
 } from "../../../db/index.ts";
 import { isLocal } from "../../lib/ap-ids.ts";
-import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import { isActorBlockedStrict } from "../blocklist.ts";
-import { planEndpointsFromActorCache } from "./planner.ts";
+import {
+  chooseDeliveryEndpoint,
+  planEndpointsFromActorCache,
+} from "./planner.ts";
 import {
   fetchAndUpsertActorCache,
   getInstanceFetchSignerByDb,
@@ -87,16 +89,6 @@ async function fetchAndCacheRemoteActor(
     // secure-mode instance doesn't 401 (unsigned otherwise).
     signer: (await getInstanceFetchSignerByDb(db)) ?? undefined,
   });
-}
-
-function resolvePreferredEndpoint(
-  row: { inbox: string | null; sharedInbox: string | null } | null,
-): string | null {
-  if (row?.sharedInbox && isSafeRemoteUrl(row.sharedInbox)) {
-    return row.sharedInbox;
-  }
-  if (row?.inbox && isSafeRemoteUrl(row.inbox)) return row.inbox;
-  return null;
 }
 
 // Fan-out is paginated and chunked so a single popular-actor delivery cannot
@@ -728,9 +720,9 @@ export async function processResolveActor(
     .from(actorCache)
     .where(eq(actorCache.apId, msg.recipientActorApId))
     .get();
-  const endpoint = resolvePreferredEndpoint(row ?? null);
+  const chosen = row ? chooseDeliveryEndpoint(row) : null;
 
-  if (!endpoint) {
+  if (!chosen) {
     log.warn("Could not resolve endpoint for actor", {
       event: "delivery.endpoint.unresolved",
       actor: msg.recipientActorApId,
@@ -748,6 +740,7 @@ export async function processResolveActor(
     return;
   }
 
+  const { endpoint } = chosen;
   const jobId = await computeDeliveryJobId(msg.activityId, endpoint);
   const active = await upsertDeliveryJob(db, jobId, msg.activityId, endpoint, [
     msg.recipientActorApId,
