@@ -27,14 +27,16 @@ import {
 import {
   AUTHOR_WITH,
   loadInteractionFlags,
-  preparePersistAndFanout,
-  preparePersistAndFanoutToCommunity,
   type PostDetailRow,
   postWhereByIdOrApId,
   resolveAuthor,
   resolveAuthorWithCache,
   toPostRow,
 } from "./queries.ts";
+import {
+  preparePersistAndFanout,
+  preparePersistAndFanoutToCommunity,
+} from "./activity-fanout.ts";
 import {
   deriveContentTags,
   validateContentEdit,
