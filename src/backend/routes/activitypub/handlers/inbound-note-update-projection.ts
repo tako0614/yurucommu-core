@@ -75,6 +75,18 @@ export type NoteProjection = Pick<
   recipientSuppressionOwner?: string;
 };
 
+export function isLiveRemoteNoteByActor(
+  note: Pick<NoteProjection, "type" | "isLocal" | "deletedAt" | "attributedTo">,
+  actor: string,
+): boolean {
+  return (
+    note.type === "Note" &&
+    note.isLocal === 0 &&
+    note.deletedAt === null &&
+    isSameActivityPubActor(note.attributedTo, actor)
+  );
+}
+
 export function noteAddressList(value: unknown): string[] {
   if (typeof value === "string") return [value];
   return Array.isArray(value)
