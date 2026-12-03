@@ -9,13 +9,11 @@ import {
   isNull,
   or,
   sql,
-  type SQLWrapper,
 } from "drizzle-orm";
 import {
   communities,
   communityJoinRequests,
   communityMembers,
-  follows,
   mediaUploads,
   objects,
   runBatch,
@@ -32,7 +30,13 @@ import {
 } from "./membership-shared.ts";
 import { isUniqueConstraintError } from "../../lib/parse-helpers.ts";
 import { communityRequiresMembership } from "../../lib/community-visibility.ts";
-import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
+import {
+  communityDetailColumns,
+  communityDiscoveryColumns,
+  projectCommunityDetail,
+  projectCommunityDiscoveryItem,
+  projectedCommunityMemberCountSql,
+} from "./community-read-view.ts";
 import { reapReplacedMediaUrl } from "../../lib/object-delete-cascade.ts";
 import { communityIconDeletionIntent } from "../../lib/media-deletion-claims.ts";
 
@@ -47,32 +51,6 @@ type Batchable = {
 };
 
 const communitiesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-/**
- * Public member count = role-bearing local memberships + accepted Follow-backed
- * memberships. `communities.memberCount` intentionally remains the local-row
- * denormalization; federated authority already lives in `follows`, so reads
- * compose the two sources without adding a second mutable counter lifecycle.
- */
-function projectedCommunityMemberCountSql(
-  communityApIdVal: string | SQLWrapper,
-) {
-  return sql<number>`
-    ${communities.memberCount} + (
-      SELECT COUNT(*)
-      FROM ${follows}
-      WHERE ${follows.followingApId} = ${communityApIdVal}
-        AND ${follows.status} = 'accepted'
-        AND ${operatorActorNotBlockedSql(sql`${follows.followerApId}`)}
-        AND NOT EXISTS (
-          SELECT 1
-          FROM ${communityMembers}
-          WHERE ${communityMembers.communityApId} = ${communityApIdVal}
-            AND ${communityMembers.actorApId} = ${follows.followerApId}
-        )
-    )
-  `;
-}
 
 function isValidCommunityIconUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -235,19 +213,7 @@ communitiesRouter.get("/", async (c) => {
   // PRIVATE key PEM material (communities.publicKeyPem/privateKeyPem) into the
   // worker on this hot list path.
   const communitiesList = await db
-    .select({
-      apId: communities.apId,
-      preferredUsername: communities.preferredUsername,
-      name: communities.name,
-      summary: communities.summary,
-      iconUrl: communities.iconUrl,
-      visibility: communities.visibility,
-      joinPolicy: communities.joinPolicy,
-      postPolicy: communities.postPolicy,
-      memberCount: projectedCommunityMemberCountSql(communities.apId),
-      createdAt: communities.createdAt,
-      lastMessageAt: communities.lastMessageAt,
-    })
+    .select(communityDiscoveryColumns())
     .from(communities)
     .where(and(isNull(communities.deletedAt), visibilityFilter))
     .orderBy(
@@ -301,22 +267,11 @@ communitiesRouter.get("/", async (c) => {
     const joinStatus =
       !isMember && pendingRequestSet.has(community.apId) ? "pending" : null;
 
-    return {
-      ap_id: community.apId,
-      name: community.preferredUsername,
-      display_name: community.name,
-      summary: community.summary,
-      icon_url: community.iconUrl,
-      visibility: community.visibility,
-      join_policy: community.joinPolicy,
-      post_policy: community.postPolicy,
-      member_count: community.memberCount,
-      created_at: community.createdAt,
-      last_message_at: community.lastMessageAt,
-      is_member: isMember,
-      member_role: memberRole,
-      join_status: joinStatus,
-    };
+    return projectCommunityDiscoveryItem(community, {
+      isMember,
+      memberRole,
+      joinStatus,
+    });
   });
 
   return c.json({ communities: result });
@@ -434,7 +389,7 @@ communitiesRouter.get("/:identifier", async (c) => {
     : communityApId(baseUrl, identifier);
 
   const community = await db
-    .select()
+    .select(communityDetailColumns)
     .from(communities)
     .where(
       or(
@@ -509,23 +464,14 @@ communitiesRouter.get("/:identifier", async (c) => {
       ]);
 
   return c.json({
-    community: {
-      ap_id: community.apId,
-      name: community.preferredUsername,
-      display_name: community.name,
-      summary: restricted ? null : community.summary,
-      icon_url: community.iconUrl,
-      visibility: community.visibility,
-      join_policy: community.joinPolicy,
-      post_policy: community.postPolicy,
-      member_count: memberCountRow?.count || 0,
-      post_count: postCountRow?.count || 0,
-      created_by: restricted ? null : community.createdBy,
-      created_at: community.createdAt,
-      is_member: isMember,
-      member_role: memberRole,
-      join_status: joinStatus,
-    },
+    community: projectCommunityDetail(community, {
+      restricted,
+      memberCount: memberCountRow?.count || 0,
+      postCount: postCountRow?.count || 0,
+      isMember,
+      memberRole,
+      joinStatus,
+    }),
   });
 });
 
