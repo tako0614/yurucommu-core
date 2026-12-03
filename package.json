@@ -49,6 +49,7 @@
     "packages/api/src/social-server.ts",
     "packages/api/src/types/call.ts",
     "packages/api/src/types/index.ts",
+    "packages/api/src/types/media-upload-limits.ts",
     "packages/api/src/types/notification-push-url.ts",
     "packages/api/src/types/realtime.ts",
     "packages/api/package.json",

@@ -24,6 +24,10 @@ import {
 } from "../lib/account-deletion-admission.ts";
 import type { MediaUploadAttempt } from "../lib/media-upload-lifecycle.ts";
 import { STAGED_MEDIA_RETENTION_MS } from "../lib/staged-media-retention.ts";
+import {
+  maxImageFileSize as MAX_IMAGE_SIZE,
+  maxVideoFileSize as MAX_VIDEO_SIZE,
+} from "../../../packages/api/src/types/media-upload-limits.ts";
 
 const log = logger.child({ component: "media" });
 
@@ -42,15 +46,6 @@ const ALLOWED_TYPES = [
   "video/mp4",
   "video/webm",
 ];
-
-// Limits are chosen to stay within the Cloudflare Workers ~128MB memory budget.
-// The upload path reads only a small header slice into memory for magic-byte
-// validation and streams the body straight to R2 (no full-file ArrayBuffer), so
-// the dominant cost is `c.req.formData()` materializing the multipart field.
-// We keep video at 40MB so that even a transient full-buffer (~40MB) plus
-// multipart/runtime overhead stays comfortably under budget on large uploads.
-const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20MB
-const MAX_VIDEO_SIZE = 40 * 1024 * 1024; // 40MB (was 100MB; lowered to fit Worker memory budget)
 
 // Number of leading bytes to read for magic-byte validation. All supported
 // signatures (incl. WebP RIFF/WEBP at offset 8-11 and MP4 ftyp at offset 4-7)
