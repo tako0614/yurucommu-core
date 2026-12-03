@@ -18,7 +18,11 @@ import {
   collectBoundedInboundAddresses,
   specificInboundRecipients,
 } from "../inbound-addressing.ts";
-import { upsertActivityAndNotify } from "./inbox-shared-helpers.ts";
+import {
+  chunkInboundNoteNotificationRecipients,
+  planInboundNoteCreateNotifications,
+  writeInboundNoteCreateNotification,
+} from "./inbound-note-create-notifications.ts";
 import { normalizeInboundTimestamp } from "./inbound-timestamp.ts";
 import { readInboundNoteParent } from "./inbound-note-parent-admission.ts";
 import {
@@ -49,7 +53,7 @@ import {
   boundInboundSummary,
   boundInboundTagsJson,
 } from "../../posts/transformers.ts";
-import { activityApId, generateId, isLocal } from "../../../lib/ap-ids.ts";
+import { isLocal } from "../../../lib/ap-ids.ts";
 import { isSafeRemoteUrl } from "../../../lib/ssrf.ts";
 import { getConversationId } from "../../../lib/dm-conversation-id.ts";
 import {
@@ -89,7 +93,6 @@ import {
   isActorUpdateRefetchOnCooldown,
   beginInboundActorUpdate,
 } from "./inbound-actor-update.ts";
-import { chunkForInClause } from "../../../lib/chunk.ts";
 import {
   actorSuppressesInteractionFrom,
   canViewerReadObjectFull,
@@ -338,36 +341,6 @@ function normalizedObjectAudience(
 }
 
 /**
- * Extract the `href` of every `Mention` tag on an inbound object. AS2 `tag` may
- * be an array, a single object, or absent; each Mention carries the mentioned
- * actor's id in `href`. Used to fan-in mention notifications for federated posts
- * (mirrors the local processMentions path).
- */
-// Cap on the number of distinct local mentions a single inbound activity can
-// fan a notification out to. `object.tag` is bounded only by the 512 KiB inbox
-// payload cap (~9-10k Mention entries), and each one used to cost a serial
-// `actors` SELECT — an attacker could blow the Workers subrequest budget with
-// one signed POST. Real posts mention a handful of people, so this ceiling is
-// generous while bounding the worst case.
-const MAX_INBOUND_MENTIONS = 50;
-
-function extractMentionHrefs(tag: unknown): string[] {
-  const arr = Array.isArray(tag) ? tag : tag ? [tag] : [];
-  const hrefs: string[] = [];
-  for (const t of arr) {
-    if (
-      t &&
-      typeof t === "object" &&
-      typeIncludes((t as { type?: string | string[] }).type, "Mention")
-    ) {
-      const href = (t as { href?: unknown }).href;
-      if (typeof href === "string" && href) hrefs.push(href);
-    }
-  }
-  return hrefs;
-}
-
-/**
  * Detect an inbound direct (DM) Note: it is addressed (in
  * `to`/`cc`/`bto`/`bcc`) to one or more recipients but NOT to the Public
  * collection and NOT to a followers collection. The local addressed recipient
@@ -564,33 +537,24 @@ async function createInboundObject(
     activityId: activity.id,
     countPost: true,
   });
-  const notifyDb = committed.db,
-    activityId = activity.id || activityApId(baseUrl, generateId());
-  if (projected.visibility === "direct") {
+  const notification = planInboundNoteCreateNotifications(committed, {
+    activity,
+    actor,
+    recipient,
+    baseUrl,
+  });
+  if (!notification) return;
+  if (notification.kind === "direct") {
     if (
-      projected.recipients.some(
-        (r) => r.recipientApId === recipient.apId && r.type === "to",
-      ) &&
-      (await canViewerReadObjectFull(db, projected, recipient.apId))
+      await canViewerReadObjectFull(db, projected, notification.recipient.apId)
     ) {
-      await upsertActivityAndNotify(
-        notifyDb,
-        activityId,
-        "Create",
-        actor,
-        objectId,
-        activity,
-        recipient.apId,
+      await writeInboundNoteCreateNotification(
+        notification,
+        notification.recipient.apId,
       );
     }
     return;
   }
-  if (projected.visibility === "group") return;
-  // Creator provenance is committed with the first projection. A failed later
-  // notification can therefore be repaired without inventing historical authority.
-  if (before && (!activity.id || window.creationActivityId !== activity.id))
-    return;
-  const notify = new Set<string>();
   const finalParent = projected.inReplyTo
     ? await db
         .select()
@@ -598,13 +562,10 @@ async function createInboundObject(
         .where(eq(objects.apId, projected.inReplyTo))
         .get()
     : null;
-  if (finalParent && isLocal(finalParent.attributedTo, baseUrl))
-    notify.add(finalParent.attributedTo);
-  for (const href of extractMentionHrefs(JSON.parse(projected.tagsJson))) {
-    if (isLocal(href, baseUrl) && href !== actor) notify.add(href);
-    if (notify.size >= MAX_INBOUND_MENTIONS) break;
-  }
-  for (const chunk of chunkForInClause([...notify])) {
+  for (const chunk of chunkInboundNoteNotificationRecipients(
+    notification,
+    finalParent,
+  )) {
     const locals = await db
       .select({ apId: actors.apId })
       .from(actors)
@@ -615,15 +576,7 @@ async function createInboundObject(
         !(await canViewerReadObjectFull(db, projected, apId))
       )
         continue;
-      await upsertActivityAndNotify(
-        notifyDb,
-        activityId,
-        "Create",
-        actor,
-        objectId,
-        activity,
-        apId,
-      );
+      await writeInboundNoteCreateNotification(notification, apId);
     }
   }
 }
