@@ -25,6 +25,13 @@ import {
 import type { MediaUploadAttempt } from "../lib/media-upload-lifecycle.ts";
 import { STAGED_MEDIA_RETENTION_MS } from "../lib/staged-media-retention.ts";
 import {
+  ALLOWED_TYPES,
+  getExtensionFromMimeType,
+  isValidMediaFilename,
+  MAGIC_BYTES_HEADER_LEN,
+  validateMagicBytes,
+} from "../lib/media-formats.ts";
+import {
   maxImageFileSize as MAX_IMAGE_SIZE,
   maxVideoFileSize as MAX_VIDEO_SIZE,
 } from "../../../packages/api/src/types/media-upload-limits.ts";
@@ -38,129 +45,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
-const ALLOWED_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "video/mp4",
-  "video/webm",
-];
-
-// Number of leading bytes to read for magic-byte validation. All supported
-// signatures (incl. WebP RIFF/WEBP at offset 8-11 and MP4 ftyp at offset 4-7)
-// are decided within the first 12 bytes; read a small slice for headroom.
-const MAGIC_BYTES_HEADER_LEN = 64;
-
 // Cache durations for served media
 const CACHE_MAX_AGE_IMAGE = 31536000; // 1 year for immutable content
 const CACHE_MAX_AGE_VIDEO = 604800; // 1 week for videos
-
-// Magic bytes signatures for file type validation
-// These are the first bytes of valid files - used to verify actual content type
-const MAGIC_BYTES: Record<string, { bytes: number[]; mask?: number[] }[]> = {
-  "image/jpeg": [
-    { bytes: [0xff, 0xd8, 0xff] }, // JPEG/JFIF
-  ],
-  "image/png": [
-    { bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] }, // PNG
-  ],
-  "image/gif": [
-    { bytes: [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] }, // GIF87a
-    { bytes: [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] }, // GIF89a
-  ],
-  "image/webp": [
-    // RIFF....WEBP - check first 4 bytes (RIFF) and bytes 8-11 (WEBP)
-    { bytes: [0x52, 0x49, 0x46, 0x46] }, // RIFF header (we'll also check WEBP below)
-  ],
-  "video/mp4": [
-    // ftyp box at offset 4 (bytes 4-7 are 'ftyp')
-    // Common MP4 signatures: ftypisom, ftypmp42, ftypMSNV, ftypM4V, etc.
-    { bytes: [0x66, 0x74, 0x79, 0x70] }, // 'ftyp' at various offsets
-  ],
-  "video/webm": [
-    { bytes: [0x1a, 0x45, 0xdf, 0xa3] }, // EBML/WebM/Matroska
-  ],
-};
-
-/**
- * Validates file content type by checking magic bytes
- * Returns true if the file content matches the expected MIME type
- */
-function validateMagicBytes(buffer: ArrayBuffer, mimeType: string): boolean {
-  const signatures = MAGIC_BYTES[mimeType];
-  if (!signatures) return false;
-
-  const bytes = new Uint8Array(buffer);
-
-  // Special handling for WebP - need to check both RIFF header and WEBP marker
-  if (mimeType === "image/webp") {
-    // Check RIFF header (bytes 0-3) and WEBP marker (bytes 8-11)
-    const riff = [0x52, 0x49, 0x46, 0x46];
-    const webp = [0x57, 0x45, 0x42, 0x50];
-    if (bytes.length < 12) return false;
-    const hasRiff = riff.every((b, i) => bytes[i] === b);
-    const hasWebp = webp.every((b, i) => bytes[8 + i] === b);
-    return hasRiff && hasWebp;
-  }
-
-  // Special handling for MP4 - ftyp can be at offset 4 or 0
-  if (mimeType === "video/mp4") {
-    const ftyp = [0x66, 0x74, 0x79, 0x70]; // 'ftyp'
-    if (bytes.length < 12) return false;
-    // Check for ftyp at offset 4 (most common)
-    const hasftypAt4 = ftyp.every((b, i) => bytes[4 + i] === b);
-    // Some MP4 files have ftyp at offset 0
-    const hasftypAt0 = ftyp.every((b, i) => bytes[i] === b);
-    return hasftypAt4 || hasftypAt0;
-  }
-
-  // Standard magic bytes check
-  for (const sig of signatures) {
-    if (bytes.length < sig.bytes.length) continue;
-
-    const matches = sig.bytes.every((byte, index) => {
-      if (sig.mask) {
-        return (bytes[index] & sig.mask[index]) === byte;
-      }
-      return bytes[index] === byte;
-    });
-
-    if (matches) return true;
-  }
-
-  return false;
-}
-
-// MIME type to file extension mapping (acts as both whitelist and lookup)
-const MIME_TO_EXTENSION: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/gif": "gif",
-  "image/webp": "webp",
-  "video/mp4": "mp4",
-  "video/webm": "webm",
-};
-
-function getExtensionFromMimeType(mimeType: string): string | null {
-  return MIME_TO_EXTENSION[mimeType] || null;
-}
-
-// Validate filename: lowercase hex ID + allowed extension, no path traversal
-const VALID_MEDIA_FILENAME = /^[a-f0-9]+\.(jpg|png|gif|webp|mp4|webm)$/;
-
-function isValidMediaFilename(filename: string): boolean {
-  if (!VALID_MEDIA_FILENAME.test(filename)) return false;
-  // Defense in depth: reject path traversal characters
-  if (
-    filename.includes("..") ||
-    filename.includes("/") ||
-    filename.includes("\\") ||
-    filename.includes("\x00")
-  )
-    return false;
-  return true;
-}
 
 // Upload media file to R2
 media.post("/upload", async (c) => {
