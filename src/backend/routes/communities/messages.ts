@@ -25,6 +25,7 @@ import {
   type D1Statement,
   type Database,
 } from "../../../db/index.ts";
+import type { BatchDatabase } from "../../../db/database.ts";
 import type { Env, Variables } from "../../types.ts";
 import { formatUsername, generateId, safeJsonParse } from "../../lib/ap-ids.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
@@ -67,12 +68,6 @@ const MAX_COMMUNITY_MESSAGES_LIMIT = 100;
 // Cap the per-member read receipts returned alongside a page so a very large
 // community's chat reader stays bounded regardless of local-member count.
 const MAX_COMMUNITY_READ_STATES = 200;
-
-// D1's batch() (atomic multi-statement) is only on the concrete D1/libsql
-// driver, not the shared `Database` union; reach it through a narrow cast.
-type Batchable = {
-  batch(statements: readonly unknown[]): Promise<unknown>;
-};
 
 const messagesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -659,7 +654,7 @@ messagesRouter.post(
     // leave an orphan Note with no recipient row. The recipient row is a plain
     // Drizzle insert now that recipient_ap_id no longer has a (wrong) FK to
     // actors — a community apId is a valid recipient (migration 0010).
-    await (db as unknown as Batchable).batch([
+    await (db as BatchDatabase).batch([
       db.insert(objects).values({
         apId: objectApId,
         type: "Note",

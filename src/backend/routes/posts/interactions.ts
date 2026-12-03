@@ -2,7 +2,12 @@ import { guardObjectWrites } from "../../lib/account-deletion-admission.ts";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env, Variables } from "../../types.ts";
-import type { Database } from "../../../db/index.ts";
+import type {
+  BatchDatabase,
+  D1Batch,
+  D1Statement,
+  Database,
+} from "../../../db/database.ts";
 import {
   activities,
   actorCache,
@@ -17,7 +22,6 @@ import {
 } from "../../../db/index.ts";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { isUniqueConstraintError } from "../../lib/parse-helpers.ts";
-import type { BatchItem } from "drizzle-orm/batch";
 import {
   activityApId,
   formatUsername,
@@ -143,27 +147,11 @@ async function publishDurableFollowerFanoutWakeup(
   }
 }
 
-/**
- * Atomic multi-statement commit.
- *
- * D1 has no interactive transactions, but both the D1 and libsql drivers
- * expose `db.batch([...])`, which commits a list of prepared statements
- * atomically. The shared `Database` union aliases the abstract
- * `BaseSQLiteDatabase` base (which does not surface `batch`), so we narrow to
- * the concrete batch surface here rather than weakening the shared type.
- */
-type BatchStatement = BatchItem<"sqlite">;
-interface BatchableDb {
-  batch(
-    statements: readonly [BatchStatement, ...BatchStatement[]],
-  ): Promise<unknown>;
-}
-
 async function runBatch(
   db: Database,
-  statements: readonly [BatchStatement, ...BatchStatement[]],
+  statements: Readonly<D1Batch>,
 ): Promise<void> {
-  await (db as unknown as BatchableDb).batch(statements);
+  await (db as BatchDatabase).batch(statements);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +298,7 @@ posts.post("/:id/repost", async (c) => {
   // D1 has no interactive transactions; group the child-row insert, counter
   // bump, activity row, and (optional) inbox row into a single atomic batch so
   // the announce row and announceCount can never diverge.
-  const repostStatements: BatchStatement[] = [
+  const repostStatements: D1Batch = [
     db.insert(announces).values({
       actorApId: actor.ap_id,
       objectApId: post.apId,
@@ -329,7 +317,7 @@ posts.post("/:id/repost", async (c) => {
       rawJson: JSON.stringify(announceActivityRaw),
       createdAt: now,
     }),
-    preparedFanout.statement as BatchStatement,
+    preparedFanout.statement,
   ];
 
   if (shouldNotifyLocal) {
@@ -344,10 +332,7 @@ posts.post("/:id/repost", async (c) => {
   }
 
   try {
-    await runBatch(
-      db,
-      repostStatements as [BatchStatement, ...BatchStatement[]],
-    );
+    await runBatch(db, repostStatements);
   } catch (e) {
     // Concurrent duplicate repost → composite-PK UNIQUE → idempotent 400.
     if (isUniqueConstraintError(e)) {
@@ -419,7 +404,7 @@ posts.delete("/:id/repost", async (c) => {
   // duplicate-notification issue as unlike: each repost mints a fresh Announce
   // activity id and the guard only checks the edge, so
   // repost→unrepost→repost would stack notifications and queue residue).
-  const reapRepostNotification: BatchStatement[] = announce.activityApId
+  const reapRepostNotification: D1Statement[] = announce.activityApId
     ? [
         ...activityDeleteCascadeStatements(
           db,
@@ -452,7 +437,7 @@ posts.delete("/:id/repost", async (c) => {
         direction: "outbound",
       })
       .onConflictDoNothing(),
-    preparedFanout.statement as BatchStatement,
+    preparedFanout.statement,
   ]);
 
   // Mirror the Announce reach: the Undo must reach the booster's followers (who
