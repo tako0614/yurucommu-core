@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
-import { likes, objects } from "../../db/index.ts";
+import { likes } from "../../db/index.ts";
 import { formatUsername } from "./ap-ids.ts";
 import { chunkForInClause } from "./chunk.ts";
 import { type ActorInfo, loadActorInfoMap } from "./actor-display-info.ts";
@@ -34,17 +34,6 @@ async function loadLikedPostIds(
     for (const l of likeRows) liked.add(l.objectApId);
   }
   return liked;
-}
-
-export function createSearchPostFields() {
-  return {
-    apId: objects.apId,
-    attributedTo: objects.attributedTo,
-    content: objects.content,
-    summary: objects.summary,
-    published: objects.published,
-    likeCount: objects.likeCount,
-  };
 }
 
 type PostRow = {
