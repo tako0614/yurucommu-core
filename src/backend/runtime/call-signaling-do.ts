@@ -15,7 +15,8 @@
 
 import { getDb } from "../../db/index.ts";
 import type { EnvVars } from "../types.ts";
-import { CallHub, type CallRecord } from "./call-hub-core.ts";
+import type { CallRecord } from "../lib/rtc/call-record.ts";
+import { CallHub } from "./call-hub-core.ts";
 import { createCallHubPort } from "./call-hub-port.ts";
 import type {
   HubToClientFrame,

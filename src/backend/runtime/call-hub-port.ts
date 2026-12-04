@@ -9,7 +9,8 @@ import type { Database } from "../../db/index.ts";
 import { actors } from "../../db/index.ts";
 import type { EnvVars } from "../types.ts";
 import type { RtcSignalEnvelopeV1 } from "../../../packages/api/src/types/call.ts";
-import type { CallRecord, HubConnection, HubPort } from "./call-hub-core.ts";
+import type { CallRecord } from "../lib/rtc/call-record.ts";
+import type { HubConnection, HubPort } from "./call-hub-core.ts";
 import {
   type CallSigner,
   type CallSignalBudget,
