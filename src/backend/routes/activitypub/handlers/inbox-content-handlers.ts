@@ -314,8 +314,7 @@ function recomputeObjectReplyCount(db: Database, objectId: string) {
  * insertDirectNote. Recipient-independent (keyed on the activity's own
  * addressing), unlike isDirectNote.
  */
-function isDirectShapedNote(addressing: NoteAddressing): boolean {
-  const all = allNoteAddresses(addressing);
+function isDirectShapedNote(all: string[]): boolean {
   if (all.length === 0) return false;
   if (addressesPublic(all)) return false;
   if (addressesFollowers(all)) return false;
@@ -353,11 +352,7 @@ function isDirectNote(
   recipient: ActorRow,
 ): boolean {
   const all = allNoteAddresses(addressing);
-  if (all.length === 0) return false;
-  // Direct notes are never addressed to the Public collection...
-  if (addressesPublic(all)) return false;
-  // ...nor to a followers collection (follower-only posts are not DMs).
-  if (all.some((a) => a.endsWith("/followers"))) return false;
+  if (!isDirectShapedNote(all)) return false;
   if (recipient.followersUrl && all.includes(recipient.followersUrl)) {
     return false;
   }
@@ -450,7 +445,10 @@ async function createInboundObject(
   if (!reply.ok) return;
   const parentId = reply.parentId ?? null;
   const addressing = createNoteAddressing(activity, object);
-  if (isDirectShapedNote(addressing) && !isDirectNote(addressing, recipient))
+  if (
+    isDirectShapedNote(allNoteAddresses(addressing)) &&
+    !isDirectNote(addressing, recipient)
+  )
     return;
   if (await actorSuppressesInteractionFrom(db, recipient.apId, actor)) return;
   const parent = await readInboundNoteParent(db, parentId, actor, baseUrl);
@@ -850,7 +848,7 @@ export async function fetchAndPersistAnnouncedNote(
   // Addressing gates: a DM-shaped object must never be stored world-readable,
   // and a non-public classification is refused outright (see doc comment).
   const addressing = noteAddressing(note);
-  if (isDirectShapedNote(addressing)) return false;
+  if (isDirectShapedNote(allNoteAddresses(addressing))) return false;
   const visibility = classifyInboundNoteVisibility(addressing);
   if (visibility !== "public" && visibility !== "unlisted") return false;
 
