@@ -15,9 +15,19 @@ import {
   BunStorageFiles,
   isFileIdentityRace,
   isNotFoundError,
-  keyHash,
   readFileHandleText,
 } from "./bun-storage-files.ts";
+import {
+  createCommittedPutRecord,
+  createCommitRecordFromState,
+  GENERATION_ID_PATTERN,
+  isCommittedRecord,
+  keyHash,
+  parseCommitRecord,
+  recoveryCommitRecordKey,
+  type CommitRecord,
+  type CommitState,
+} from "./bun-storage-commit-records.ts";
 import {
   BunStorageLeases,
   LEASE_SUFFIX,
@@ -34,14 +44,7 @@ const COMMIT_FILE = "commit.json";
 const GENERATION_MARKER = "generation-";
 const MARKER_READ_ATTEMPTS = 32;
 const OBJECT_RESOLVE_ATTEMPTS = 64;
-const GENERATION_ID_PATTERN = /^[0-9a-f-]{16,}$/u;
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
-
-type CommitState =
-  | { version: 1; state: "committed"; generation: string }
-  | { version: 1; state: "deleted"; generation: null };
-
-type CommitRecord = CommitState & { key: string; keyHash: string };
 
 type ResolvedObject = {
   filePath: string;
@@ -468,20 +471,8 @@ export class BunStorage implements ObjectStore {
             const record = JSON.parse(
               await this.files.readOwnedInternalFileText(markerPath),
             ) as Partial<CommitRecord>;
-            if (
-              record.version === 1 &&
-              typeof record.key === "string" &&
-              record.keyHash === objectEntry.name &&
-              keyHash(record.key) === objectEntry.name
-            ) {
-              objectKey = record.key;
-            }
-            if (
-              objectKey !== undefined &&
-              record.state === "committed" &&
-              typeof record.generation === "string" &&
-              GENERATION_ID_PATTERN.test(record.generation)
-            ) {
+            objectKey = recoveryCommitRecordKey(record, objectEntry);
+            if (objectKey !== undefined && isCommittedRecord(record)) {
               const bodyPath = path.join(
                 resolvedObjectPath,
                 `${GENERATION_MARKER}${record.generation}.body`,
@@ -636,29 +627,9 @@ export class BunStorage implements ObjectStore {
       return undefined;
     }
 
-    const record = JSON.parse(markerText) as Partial<CommitRecord>;
-    if (
-      record.version !== 1 ||
-      typeof record.key !== "string" ||
-      typeof record.keyHash !== "string" ||
-      record.key !== key ||
-      record.keyHash !== keyHash(key)
-    ) {
-      throw new Error("Invalid BunStorage commit marker identity");
-    }
-    if (record.state === "deleted" && record.generation === null) {
-      this.lastCommitRecords.set(key, record as CommitRecord);
-      return record as CommitRecord;
-    }
-    if (
-      record.state !== "committed" ||
-      typeof record.generation !== "string" ||
-      !GENERATION_ID_PATTERN.test(record.generation)
-    ) {
-      throw new Error("Invalid BunStorage commit marker");
-    }
-    this.lastCommitRecords.set(key, record as CommitRecord);
-    return record as CommitRecord;
+    const record = parseCommitRecord(markerText, key);
+    this.lastCommitRecords.set(key, record);
+    return record;
   }
 
   private async readGenerationMetadata(metaPath: string): Promise<{
@@ -882,11 +853,7 @@ export class BunStorage implements ObjectStore {
       objectPath,
       markerGeneration,
     );
-    const commitPayload: CommitRecord = {
-      ...record,
-      key,
-      keyHash: keyHash(key),
-    };
+    const commitPayload = createCommitRecordFromState(key, record);
     let markerHandle: FileHandle | undefined;
     let markerTempCreated = false;
     try {
@@ -1156,13 +1123,7 @@ export class BunStorage implements ObjectStore {
       metadataTempCreated = false;
       metadataGenerationCreated = true;
 
-      const commitPayload: CommitRecord = {
-        version: 1,
-        key,
-        keyHash: keyHash(key),
-        state: "committed",
-        generation,
-      };
+      const commitPayload = createCommittedPutRecord(key, generation);
       commitHandle = await open(commitTempPath, "wx");
       commitTempCreated = true;
       await writeBufferFully(

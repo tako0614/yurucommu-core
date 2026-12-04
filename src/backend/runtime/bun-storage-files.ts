@@ -1,13 +1,15 @@
 /** Path layout, containment, and owned-file access for BunStorage. */
-import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { keyHash } from "./bun-storage-commit-records.ts";
 import {
   assertPathChainWithinBasePath,
   isPathWithinBasePath,
   resolvePathWithinBasePath,
 } from "./node-paths.ts";
+
+export { keyHash };
 
 const { mkdir, unlink, lstat, realpath, open } = await import("fs/promises");
 
@@ -51,10 +53,6 @@ function isSameFileIdentity(
       (expected.nlink === 0 && actual.nlink === 1)) &&
     expected.mode === actual.mode
   );
-}
-
-export function keyHash(key: string): string {
-  return createHash("sha256").update(key, "utf8").digest("hex");
 }
 
 export function isNotFoundError(error: unknown): boolean {
