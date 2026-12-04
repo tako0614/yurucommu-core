@@ -13,13 +13,17 @@ import {
 } from "./bun-storage-lease-owner.ts";
 import {
   BunStorageFiles,
-  fileIdentity,
   isFileIdentityRace,
   isNotFoundError,
   keyHash,
   readFileHandleText,
-  type FileIdentity,
 } from "./bun-storage-files.ts";
+import {
+  BunStorageLeases,
+  LEASE_SUFFIX,
+  TEMP_MARKER,
+  type TempLease,
+} from "./bun-storage-leases.ts";
 
 declare const Bun: BunRuntime;
 
@@ -28,9 +32,6 @@ const { mkdir, unlink, readdir, lstat, open, rename, readFile, readlink } =
 
 const COMMIT_FILE = "commit.json";
 const GENERATION_MARKER = "generation-";
-const TEMP_MARKER = "tmp-";
-const LEASE_SUFFIX = "lease";
-const READER_LEASE_MARKER = "reader-";
 const MARKER_READ_ATTEMPTS = 32;
 const OBJECT_RESOLVE_ATTEMPTS = 64;
 const GENERATION_ID_PATTERN = /^[0-9a-f-]{16,}$/u;
@@ -51,10 +52,6 @@ type ResolvedObject = {
   releaseBody: () => Promise<void>;
 };
 
-type TempLease = (() => Promise<void>) & {
-  assertOwned(): Promise<void>;
-};
-
 const {
   defaultLeaseProcessProbe,
   getLocalLeaseProcessIdentity,
@@ -63,9 +60,14 @@ const {
   reportUnknownLeaseRetention,
 } = createBunStorageLeaseOwner({ isNotFoundError, readFile, readlink });
 
-type LiveLeaseState = {
-  generations: Set<string>;
-  reader: boolean;
+const leaseOperations = {
+  open,
+  readdir,
+  writeBufferFully,
+  getLocalLeaseProcessIdentity,
+  parseLeaseOwner,
+  classifyLeaseOwner,
+  reportUnknownLeaseRetention,
 };
 
 type BunStorageOptions = {
@@ -275,7 +277,7 @@ export class BunStorage implements ObjectStore {
    */
   private readonly syncDirectory: typeof syncDirectory;
   private readonly beforeCommitRename?: (commitPath: string) => Promise<void>;
-  private readonly leaseProcessProbe: LeaseProcessProbe;
+  readonly #leases: BunStorageLeases;
   /**
    * Generations currently being assembled by this adapter instance. A
    * concurrent writer can have renamed its body before publishing the commit
@@ -318,8 +320,11 @@ export class BunStorage implements ObjectStore {
       this.syncDirectory(directoryPath),
     );
     this.beforeCommitRename = options.beforeCommitRename;
-    this.leaseProcessProbe =
-      options.leaseProcessProbe ?? defaultLeaseProcessProbe;
+    this.#leases = new BunStorageLeases(
+      this.files,
+      options.leaseProcessProbe ?? defaultLeaseProcessProbe,
+      leaseOperations,
+    );
   }
 
   static async create(
@@ -431,177 +436,6 @@ export class BunStorage implements ObjectStore {
       .catch(() => undefined);
   }
 
-  private async createTempLease(
-    objectPath: string,
-    leaseId: string,
-    kind: "generation" | "reader" = "generation",
-  ): Promise<TempLease> {
-    const marker = kind === "reader" ? READER_LEASE_MARKER : "";
-    const leasePath = path.join(
-      objectPath,
-      `${TEMP_MARKER}${marker}${leaseId}.${LEASE_SUFFIX}`,
-    );
-    const leaseToken = crypto.randomUUID();
-    const processIdentity = await getLocalLeaseProcessIdentity();
-    const leaseOwner = JSON.stringify({
-      version: 2,
-      pid: process.pid,
-      token: leaseToken,
-      // A missing /proc identity is deliberately persisted as unknown. This
-      // writer can still release its own inode/token, but a later process must
-      // retain it for operator inspection rather than guess that it is dead.
-      processIdentity: processIdentity ?? null,
-    });
-    let leaseHandle: FileHandle | undefined;
-    let leaseIdentity: FileIdentity | undefined;
-    try {
-      leaseHandle = await open(leasePath, "wx");
-      await writeBufferFully(leaseHandle, new TextEncoder().encode(leaseOwner));
-      await leaseHandle.sync();
-      leaseIdentity = fileIdentity(await leaseHandle.stat());
-      await this.files.assertOwnedInternalFile(leasePath);
-    } catch (error) {
-      if (leaseHandle) await leaseHandle.close().catch(() => undefined);
-      await this.files.unlinkOwnedInternalFile(leasePath);
-      throw error;
-    }
-
-    const ownsLease = async (): Promise<boolean> => {
-      if (!leaseHandle || !leaseIdentity) return false;
-      let currentPathHandle: FileHandle | undefined;
-      try {
-        const heldIdentity = fileIdentity(await leaseHandle.stat());
-        if (
-          heldIdentity.nlink !== 1 ||
-          heldIdentity.dev !== leaseIdentity.dev ||
-          heldIdentity.ino !== leaseIdentity.ino ||
-          heldIdentity.mode !== leaseIdentity.mode
-        ) {
-          return false;
-        }
-        const opened = await this.files.openOwnedInternalFile(leasePath);
-        currentPathHandle = opened.handle;
-        if (
-          opened.identity.dev !== leaseIdentity.dev ||
-          opened.identity.ino !== leaseIdentity.ino ||
-          opened.identity.mode !== leaseIdentity.mode
-        ) {
-          return false;
-        }
-        return (await readFileHandleText(currentPathHandle)) === leaseOwner;
-      } catch {
-        return false;
-      } finally {
-        if (currentPathHandle) {
-          await currentPathHandle.close().catch(() => undefined);
-        }
-      }
-    };
-
-    let released = false;
-    const release = async () => {
-      if (released) return;
-      released = true;
-      try {
-        if (await ownsLease())
-          await this.files.unlinkOwnedInternalFile(leasePath);
-      } finally {
-        await leaseHandle?.close().catch(() => undefined);
-        leaseHandle = undefined;
-      }
-    };
-    return Object.assign(release, {
-      async assertOwned(): Promise<void> {
-        if (released || !(await ownsLease())) {
-          throw new Error("BunStorage writer lease ownership lost");
-        }
-      },
-    });
-  }
-
-  private async createReaderLease(key: string): Promise<TempLease | undefined> {
-    const objectPath = this.files.internalObjectPath(key);
-    try {
-      await this.files.requireInternalObjectDirectory(objectPath);
-      return await this.createTempLease(
-        objectPath,
-        crypto.randomUUID(),
-        "reader",
-      );
-    } catch (error) {
-      if (isNotFoundError(error)) return undefined;
-      throw error;
-    }
-  }
-
-  private async isLiveTempLease(leasePath: string): Promise<boolean> {
-    let leaseHandle: FileHandle | undefined;
-    try {
-      try {
-        const opened = await this.files.openOwnedInternalFile(leasePath);
-        leaseHandle = opened.handle;
-      } catch (error) {
-        if (isNotFoundError(error)) return false;
-        reportUnknownLeaseRetention();
-        return true;
-      }
-
-      const leaseOwner = parseLeaseOwner(await readFileHandleText(leaseHandle));
-      if (!leaseOwner) {
-        reportUnknownLeaseRetention();
-        return true;
-      }
-      const state = await classifyLeaseOwner(
-        leaseOwner,
-        this.leaseProcessProbe,
-      );
-      if (state === "unknown") reportUnknownLeaseRetention();
-      // Absence or a different start token is proof that this exact local
-      // process incarnation is dead. Every other state is fail-safe retained.
-      return state !== "dead";
-    } catch {
-      reportUnknownLeaseRetention();
-      return true;
-    } finally {
-      if (leaseHandle) await leaseHandle.close().catch(() => undefined);
-    }
-  }
-
-  private async liveTempLeases(
-    objectPath: string,
-    entries: Array<{ name: string; isDirectory(): boolean }>,
-  ): Promise<LiveLeaseState> {
-    const generations = new Set<string>();
-    let reader = false;
-    for (const entry of entries) {
-      if (entry.isDirectory()) continue;
-      const generationMatch = entry.name.match(
-        /^tmp-([0-9a-f-]{16,})\.lease$/u,
-      );
-      const readerMatch = entry.name.match(
-        /^tmp-reader-([0-9a-f-]{16,})\.lease$/u,
-      );
-      if (!generationMatch && !readerMatch) continue;
-      const leasePath = path.join(objectPath, entry.name);
-      if (await this.isLiveTempLease(leasePath)) {
-        if (readerMatch) reader = true;
-        else generations.add(generationMatch![1]!);
-      } else {
-        await this.files.unlinkOwnedInternalFile(leasePath);
-      }
-    }
-    return { generations, reader };
-  }
-
-  private async hasLiveReaderLease(objectPath: string): Promise<boolean> {
-    try {
-      const entries = await readdir(objectPath, { withFileTypes: true });
-      return (await this.liveTempLeases(objectPath, entries)).reader;
-    } catch {
-      return false;
-    }
-  }
-
   private async recoverInternalStore(): Promise<void> {
     try {
       // Validate the sibling namespace before creating or traversing it. A
@@ -621,7 +455,7 @@ export class BunStorage implements ObjectStore {
         const files = await readdir(resolvedObjectPath, {
           withFileTypes: true,
         });
-        const liveLeaseState = await this.liveTempLeases(
+        const liveLeaseState = await this.#leases.liveTempLeases(
           resolvedObjectPath,
           files,
         );
@@ -857,7 +691,7 @@ export class BunStorage implements ObjectStore {
       if (release) this.scheduleReclaim(key);
     };
     try {
-      readerLease = await this.createReaderLease(key);
+      readerLease = await this.#leases.createReaderLease(key);
       for (let attempt = 0; attempt < OBJECT_RESOLVE_ATTEMPTS; attempt += 1) {
         let commit: CommitRecord | undefined;
         try {
@@ -1044,7 +878,7 @@ export class BunStorage implements ObjectStore {
       objectPath,
       `${TEMP_MARKER}${markerGeneration}.commit.json`,
     );
-    const releaseLease = await this.createTempLease(
+    const releaseLease = await this.#leases.createTempLease(
       objectPath,
       markerGeneration,
     );
@@ -1125,8 +959,8 @@ export class BunStorage implements ObjectStore {
       `${TEMP_MARKER}${generation}.${LEASE_SUFFIX}`,
     );
     if (
-      (await this.isLiveTempLease(generationLeasePath)) ||
-      (await this.hasLiveReaderLease(objectPath))
+      (await this.#leases.isLiveTempLease(generationLeasePath)) ||
+      (await this.#leases.hasLiveReaderLease(objectPath))
     ) {
       return false;
     }
@@ -1147,8 +981,8 @@ export class BunStorage implements ObjectStore {
     // window. Rechecking the writer lease keeps deletion fail-closed if a
     // generation lease was transiently unreadable during the first probe.
     return !(
-      (await this.hasLiveReaderLease(objectPath)) ||
-      (await this.isLiveTempLease(generationLeasePath))
+      (await this.#leases.hasLiveReaderLease(objectPath)) ||
+      (await this.#leases.isLiveTempLease(generationLeasePath))
     );
   }
 
@@ -1172,7 +1006,7 @@ export class BunStorage implements ObjectStore {
     } catch {
       return;
     }
-    const liveLeaseState = await this.liveTempLeases(
+    const liveLeaseState = await this.#leases.liveTempLeases(
       resolvedObjectPath,
       entries,
     );
@@ -1295,7 +1129,10 @@ export class BunStorage implements ObjectStore {
     let metadataGenerationCreated = false;
     let commitPublished = false;
     try {
-      releaseLease = await this.createTempLease(internalObjectPath, generation);
+      releaseLease = await this.#leases.createTempLease(
+        internalObjectPath,
+        generation,
+      );
       bodyHandle = await open(bodyTempPath, "wx");
       bodyTempCreated = true;
       await writeValueToFile(bodyHandle, value);
