@@ -10,6 +10,7 @@ import {
 import { activityApId, generateId, isLocal } from "../lib/ap-ids.ts";
 import type { PostAttachment, PostTag } from "./post-content-types.ts";
 import { admissionGuard } from "./account-deletion-admission.ts";
+import { recomputeObjectReplyCount } from "./object-reply-count.ts";
 
 /**
  * Prepare every local statement owned by post creation without executing it.
@@ -75,14 +76,7 @@ export function preparePostInsertStatements(
   const statements: D1Statement[] = [...countStmts, insertObject];
   if (params.inReplyTo) {
     const parentId = params.inReplyTo;
-    statements.push(
-      db
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parentId})`,
-        })
-        .where(eq(objects.apId, parentId)) as D1Statement,
-    );
+    statements.push(recomputeObjectReplyCount(db, parentId) as D1Statement);
   }
 
   if (params.inReplyTo && params.parentAuthor) {

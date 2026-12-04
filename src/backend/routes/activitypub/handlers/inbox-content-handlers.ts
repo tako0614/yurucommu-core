@@ -95,6 +95,10 @@ import {
   canViewerReadObjectFull,
 } from "../../../lib/post-visibility.ts";
 import { logger } from "../../../lib/logger.ts";
+import {
+  recomputeObjectReplyCount,
+  replyCountForObject,
+} from "../../../lib/object-reply-count.ts";
 import { anyOwnerSuppressesInboundActor } from "../../../lib/personal-actor-moderation.ts";
 import type { ObjectStore } from "../../../runtime/types.ts";
 import {
@@ -283,24 +287,6 @@ function specificRecipientAddresses(addressing: NoteAddressing): string[] {
 
 function hiddenRecipientAddresses(addressing: NoteAddressing): string[] {
   return specificInboundRecipients([...addressing.bto, ...addressing.bcc]);
-}
-
-/**
- * Derive an object's reply counter from the indexed child edge set.
- *
- * Federation delivery is unordered: a child can commit while its parent is
- * still unknown, making the child's immediate parent UPDATE a legitimate
- * zero-row no-op. Every later parent insert or duplicate delivery must run this
- * statement after the insert attempt so both arrival orders — and old stale
- * rows — converge without depending on a child retry.
- */
-function recomputeObjectReplyCount(db: Database, objectId: string) {
-  return db
-    .update(objects)
-    .set({
-      replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${objectId})`,
-    })
-    .where(eq(objects.apId, objectId));
 }
 
 /**
@@ -736,7 +722,7 @@ export async function handleCreateStory(
       endTime,
       // Handles the child-before-parent order without a second transaction.
       // The child Create path repairs the opposite concurrent order.
-      replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${objectId})`,
+      replyCount: replyCountForObject(objectId),
       published: publishedAt,
       isLocal: 0,
     })
@@ -1084,12 +1070,7 @@ export async function handleDelete(
     await runBatch(db, [
       decPostCount,
       deleteObject,
-      db
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parentId})`,
-        })
-        .where(eq(objects.apId, parentId)),
+      recomputeObjectReplyCount(db, parentId),
     ]);
   } else {
     await runBatch(db, [decPostCount, deleteObject]);
