@@ -18,7 +18,6 @@ import {
   activities,
   follows,
   inbox as inboxTable,
-  objectRecipients,
   objects,
 } from "../../db/index.ts";
 import { batchLoadActorInfo } from "../lib/actor-display-info.ts";
@@ -43,7 +42,11 @@ import {
   emitUnreadSnapshot,
   runRealtimeAfterResponse,
 } from "../runtime/realtime-hub.ts";
-import { passesPostVisibilitySync } from "../lib/post-visibility.ts";
+import {
+  passesPostVisibilitySync,
+  selectAcceptedFollowingRows,
+  selectProjectedRecipientRows,
+} from "../lib/post-visibility.ts";
 
 const notifications = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -324,16 +327,11 @@ notifications.get("/", async (c) => {
     followerGateAuthors.length > 0
       ? new Set(
           (
-            await db
-              .select({ followingApId: follows.followingApId })
-              .from(follows)
-              .where(
-                and(
-                  eq(follows.followerApId, actor.ap_id),
-                  inArray(follows.followingApId, followerGateAuthors),
-                  eq(follows.status, "accepted"),
-                ),
-              )
+            await selectAcceptedFollowingRows(
+              db,
+              () => actor.ap_id,
+              () => followerGateAuthors,
+            )
           ).map((r) => r.followingApId),
         )
       : new Set<string>();
@@ -349,16 +347,11 @@ notifications.get("/", async (c) => {
     projectionCandidates.length > 0
       ? new Set(
           (
-            await db
-              .select({ objectApId: objectRecipients.objectApId })
-              .from(objectRecipients)
-              .where(
-                and(
-                  eq(objectRecipients.recipientApId, actor.ap_id),
-                  eq(objectRecipients.type, "to"),
-                  inArray(objectRecipients.objectApId, projectionCandidates),
-                ),
-              )
+            await selectProjectedRecipientRows(
+              db,
+              () => actor.ap_id,
+              () => projectionCandidates,
+            )
           ).map((row) => row.objectApId),
         )
       : new Set<string>();

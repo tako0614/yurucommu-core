@@ -6,7 +6,7 @@
 // (bookmarks), and notifications.ts implement the same logic and may migrate to
 // this helper over time.
 
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
 import { follows, objectRecipients, objects } from "../../db/index.ts";
 import {
@@ -153,6 +153,44 @@ async function hasProjectedRecipient(
     )
     .get();
   return Boolean(row);
+}
+
+/**
+ * Build the page's visibility evidence queries without executing them.
+ * Read operand callbacks at the same point as the inline WHERE expressions.
+ */
+export function selectAcceptedFollowingRows(
+  db: Database,
+  readViewerApId: () => string,
+  readAuthorApIds: () => string[],
+) {
+  return db
+    .select({ followingApId: follows.followingApId })
+    .from(follows)
+    .where(
+      and(
+        eq(follows.followerApId, readViewerApId()),
+        inArray(follows.followingApId, readAuthorApIds()),
+        eq(follows.status, "accepted"),
+      ),
+    );
+}
+
+export function selectProjectedRecipientRows(
+  db: Database,
+  readViewerApId: () => string,
+  readObjectApIds: () => string[],
+) {
+  return db
+    .select({ objectApId: objectRecipients.objectApId })
+    .from(objectRecipients)
+    .where(
+      and(
+        eq(objectRecipients.recipientApId, readViewerApId()),
+        eq(objectRecipients.type, "to"),
+        inArray(objectRecipients.objectApId, readObjectApIds()),
+      ),
+    );
 }
 
 /**
