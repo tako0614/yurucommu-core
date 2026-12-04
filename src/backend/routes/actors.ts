@@ -76,13 +76,13 @@ import { logger } from "../lib/logger.ts";
 import { exportActorArchive } from "./actor-export.ts";
 import { isAccountDeletionWriteConflict } from "../lib/errors.ts";
 import { excludeModeratedActors } from "../lib/feed-exclude.ts";
+import { fetchAndUpsertActorCache } from "../lib/activitypub-actor-cache.ts";
 import {
   claimRemoteActorFetch,
-  fetchAndUpsertActorCache,
   getRemoteActorFetchFailure,
   recordRemoteActorFetchFailure,
   type RemoteActorFetchFailureState,
-} from "../lib/activitypub-actor-cache.ts";
+} from "../lib/remote-actor-fetch-failures.ts";
 
 const log = logger.child({ component: "actors" });
 
