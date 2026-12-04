@@ -8,7 +8,7 @@ import {
   objects,
 } from "../../../db/index.ts";
 import type { Env, Variables } from "../../types.ts";
-import { formatUsername, safeJsonParse } from "../../lib/ap-ids.ts";
+import { formatChatMessagePage } from "../../lib/chat-message-page.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
 import type { ChatAttachment } from "../../lib/attachments.ts";
 import { communityRequiresMembership } from "../../lib/community-visibility.ts";
@@ -131,25 +131,7 @@ export async function getCommunityMessagePage(
   const senderApIds = [...new Set(messages.map((msg) => msg.attributedTo))];
   const actorInfoMap = await batchLoadActorInfo(db, senderApIds);
 
-  const result = messages.reverse().map((msg) => {
-    const senderInfo = actorInfoMap.get(msg.attributedTo);
-    return {
-      id: msg.apId,
-      sender: {
-        ap_id: msg.attributedTo,
-        username: formatUsername(
-          msg.attributedTo,
-          senderInfo?.preferredUsername,
-        ),
-        preferred_username: senderInfo?.preferredUsername || null,
-        name: senderInfo?.name || null,
-        icon_url: senderInfo?.iconUrl || null,
-      },
-      content: msg.content,
-      attachments: safeJsonParse<ChatAttachment[]>(msg.attachmentsJson, []),
-      created_at: msg.published,
-    };
-  });
+  const result = formatChatMessagePage<ChatAttachment>(messages, actorInfoMap);
 
   // Per-member read positions (LOCAL-ONLY read receipts): rows exist only for
   // local members that marked the chat read — read state is never federated,

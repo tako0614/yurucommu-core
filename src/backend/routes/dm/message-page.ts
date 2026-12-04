@@ -5,7 +5,10 @@ import {
   objects,
   type Database,
 } from "../../../db/index.ts";
-import { formatUsername, safeJsonParse } from "../../lib/ap-ids.ts";
+import {
+  type ChatMessageRow,
+  formatChatMessagePage,
+} from "../../lib/chat-message-page.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
 import { dmPairMembershipWhere } from "../../lib/dm-conversation-queries.ts";
 
@@ -31,14 +34,6 @@ export type SenderInfo = {
   icon_url: string | null;
 };
 
-// Only the columns the authorization filter + formatter touch (the fetch query
-// projects exactly these — see fetchAuthorizedMessages; avoids pulling raw_json
-// on the 4s-polled endpoint).
-type DmMessageRow = Pick<
-  typeof objects.$inferSelect,
-  "apId" | "attributedTo" | "content" | "attachmentsJson" | "published"
->;
-
 type DmMessageResponse = {
   id: string;
   sender: SenderInfo;
@@ -61,7 +56,7 @@ async function fetchAuthorizedMessages(
   conversationId: string,
   limit: number,
   before: string | undefined,
-): Promise<{ rows: DmMessageRow[]; hasMore: boolean }> {
+): Promise<{ rows: ChatMessageRow[]; hasMore: boolean }> {
   // Authorization is part of the SQL set, not a post-query to_json filter.
   // Hidden bto/bcc recipients intentionally do not appear in to_json; their
   // indexed object_recipients link is the read authority used everywhere else
@@ -141,29 +136,6 @@ async function resolveAuthorInfoMap(
   return localMap;
 }
 
-/** Map raw DB message rows to the API response shape (chronological order). */
-function formatMessages(
-  messages: DmMessageRow[],
-  authorMap: Map<string, ActorInfo>,
-): DmMessageResponse[] {
-  return messages.reverse().map((msg) => {
-    const info = authorMap.get(msg.attributedTo);
-    return {
-      id: msg.apId,
-      sender: {
-        ap_id: msg.attributedTo,
-        username: formatUsername(msg.attributedTo, info?.preferredUsername),
-        preferred_username: info?.preferredUsername || null,
-        name: info?.name || null,
-        icon_url: info?.iconUrl || null,
-      },
-      content: msg.content,
-      attachments: safeJsonParse<Attachment[]>(msg.attachmentsJson, []),
-      created_at: msg.published,
-    };
-  });
-}
-
 /** Fetch messages for a conversation, resolve authors, and format for API response. */
 export async function fetchAndFormatMessages(
   db: Database,
@@ -183,5 +155,8 @@ export async function fetchAndFormatMessages(
   );
   const authorApIds = [...new Set(rows.map((m) => m.attributedTo))];
   const authorMap = await resolveAuthorInfoMap(db, authorApIds);
-  return { messages: formatMessages(rows, authorMap), hasMore };
+  return {
+    messages: formatChatMessagePage<Attachment>(rows, authorMap),
+    hasMore,
+  };
 }
