@@ -7,8 +7,9 @@
  */
 
 import type { Database } from "../../../db/index.ts";
-import { actorCache, bookmarks, likes, objects } from "../../../db/index.ts";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { actorCache, objects } from "../../../db/index.ts";
+import { eq, inArray, or } from "drizzle-orm";
+import { selectViewerPostInteractionRows } from "../../lib/post-interaction-rows.ts";
 import { objectApId } from "../../lib/ap-ids.ts";
 import { isRecord, parseJsonObject } from "../../lib/parse-helpers.ts";
 import type { PostAttachment, PostTag } from "../../lib/post-content-types.ts";
@@ -220,24 +221,8 @@ export async function loadInteractionFlags(
     return { likedIds: new Set(), bookmarkedIds: new Set() };
   }
   const [likeRows, bookmarkRows] = await Promise.all([
-    db
-      .select({ objectApId: likes.objectApId })
-      .from(likes)
-      .where(
-        and(
-          eq(likes.actorApId, actorApId),
-          inArray(likes.objectApId, objectApIds),
-        ),
-      ),
-    db
-      .select({ objectApId: bookmarks.objectApId })
-      .from(bookmarks)
-      .where(
-        and(
-          eq(bookmarks.actorApId, actorApId),
-          inArray(bookmarks.objectApId, objectApIds),
-        ),
-      ),
+    selectViewerPostInteractionRows(db, "like", actorApId, objectApIds),
+    selectViewerPostInteractionRows(db, "bookmark", actorApId, objectApIds),
   ]);
   return {
     likedIds: new Set(likeRows.map((l) => l.objectApId)),

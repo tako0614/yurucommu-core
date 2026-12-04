@@ -1,13 +1,8 @@
 import type { Context } from "hono";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
-import {
-  actorCache,
-  actors,
-  announces,
-  bookmarks,
-  likes,
-} from "../../db/index.ts";
+import { actorCache, actors } from "../../db/index.ts";
+import { selectViewerPostInteractionRows } from "../lib/post-interaction-rows.ts";
 import type { ActorInfo } from "../lib/actor-display-info.ts";
 import type { Actor, Env, Variables } from "../types.ts";
 import { actorApId, formatUsername } from "../lib/ap-ids.ts";
@@ -221,33 +216,9 @@ export async function loadPostInteractions(
   }
 
   const [likeRows, bookmarkRows, announceRows] = await Promise.all([
-    db
-      .select({ objectApId: likes.objectApId })
-      .from(likes)
-      .where(
-        and(
-          eq(likes.actorApId, actorApIdVal),
-          inArray(likes.objectApId, postApIds),
-        ),
-      ),
-    db
-      .select({ objectApId: bookmarks.objectApId })
-      .from(bookmarks)
-      .where(
-        and(
-          eq(bookmarks.actorApId, actorApIdVal),
-          inArray(bookmarks.objectApId, postApIds),
-        ),
-      ),
-    db
-      .select({ objectApId: announces.objectApId })
-      .from(announces)
-      .where(
-        and(
-          eq(announces.actorApId, actorApIdVal),
-          inArray(announces.objectApId, postApIds),
-        ),
-      ),
+    selectViewerPostInteractionRows(db, "like", actorApIdVal, postApIds),
+    selectViewerPostInteractionRows(db, "bookmark", actorApIdVal, postApIds),
+    selectViewerPostInteractionRows(db, "announce", actorApIdVal, postApIds),
   ]);
 
   return {
