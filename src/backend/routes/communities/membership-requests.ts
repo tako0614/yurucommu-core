@@ -106,205 +106,121 @@ export function registerMembershipRequestRoutes(
     },
   );
 
-  // POST /api/communities/:identifier/requests/accept - Accept join request
   communitiesRouter.post(
     "/:identifier/requests/accept",
-    async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
-      const actor = c.get("actor");
-      if (!actor) return c.json({ error: "Unauthorized" }, 401);
-
-      const identifier = c.req.param("identifier")!;
-      const db = c.get("db");
-      const body = await c.req.json<{ actor_ap_id: string }>();
-
-      if (!body.actor_ap_id) {
-        return c.json({ error: "actor_ap_id required" }, 400);
-      }
-
-      const { community } = await fetchCommunityId(c, identifier);
-      if (!community) {
-        return c.json({ error: "Community not found" }, 404);
-      }
-
-      const manager = await requireManager(db, community.apId, actor.ap_id);
-      if (!manager) {
-        return c.json({ error: "Forbidden" }, 403);
-      }
-      if (await isActorBlockedStrict(db, body.actor_ap_id)) {
-        return c.json({ error: "Join request not found" }, 404);
-      }
-
-      // A pending request is EITHER a community_join_requests row (local
-      // approval-join) OR a pending follows edge to the Group (remote
-      // approval-join — no join-request row, since a remote has no `actors` row).
-      const localRequest = await db
-        .select()
-        .from(communityJoinRequests)
-        .where(
-          and(
-            eq(communityJoinRequests.communityApId, community.apId),
-            eq(communityJoinRequests.actorApId, body.actor_ap_id),
-            eq(communityJoinRequests.status, "pending"),
-          ),
-        )
-        .get();
-      const pendingEdge = await db
-        .select({ activityApId: follows.activityApId })
-        .from(follows)
-        .where(
-          and(
-            eq(follows.followerApId, body.actor_ap_id),
-            eq(follows.followingApId, community.apId),
-            eq(follows.status, "pending"),
-          ),
-        )
-        .get();
-      if (!localRequest && !pendingEdge) {
-        return c.json({ error: "Join request not found" }, 404);
-      }
-
-      const now = new Date().toISOString();
-
-      if (isLocal(body.actor_ap_id, c.env.APP_URL)) {
-        const statements: D1Statement[] = [
-          ...prepareAddMemberStatements(
-            db,
-            community.apId,
-            body.actor_ap_id,
-            "member",
-            now,
-          ),
-          // Accepting a join request is an explicit re-admission.
-          prepareUnbanMemberStatement(db, community.apId, body.actor_ap_id),
-        ];
-        if (localRequest) {
-          statements.push(
-            db
-              .update(communityJoinRequests)
-              .set({ status: "accepted", processedAt: now })
-              .where(
-                and(
-                  eq(communityJoinRequests.communityApId, community.apId),
-                  eq(communityJoinRequests.actorApId, body.actor_ap_id),
-                  eq(communityJoinRequests.status, "pending"),
-                ),
-              ) as D1Statement,
-          );
-        }
-        await runBatch(db, statements as [D1Statement, ...D1Statement[]]);
-      } else {
-        // A REMOTE member's membership IS the pending follows edge to the Group
-        // actor — NOT a communityMembers row (which would diverge from how the
-        // rest of the system resolves remote membership). Flip that edge to
-        // accepted and emit the community-signed Accept so the remote learns it
-        // was approved and our handleGroupCreate (which requires status=accepted)
-        // starts relaying its posts. The pending edge carries the original Follow
-        // activity id the Accept must reference.
-        const preparedResponse = pendingEdge?.activityApId
-          ? await prepareResponseIfRemote(
-              c.env,
-              db,
-              c.env.APP_URL,
-              "Accept",
-              community.apId,
-              body.actor_ap_id,
-              pendingEdge.activityApId,
-            )
-          : null;
-        const statements: D1Statement[] = [
-          db
-            .update(follows)
-            .set({ status: "accepted", acceptedAt: now })
-            .where(
-              and(
-                eq(follows.followerApId, body.actor_ap_id),
-                eq(follows.followingApId, community.apId),
-                eq(follows.status, "pending"),
-              ),
-            ) as D1Statement,
-        ];
-        if (preparedResponse) statements.push(...preparedResponse.statements);
-        statements.push(
-          prepareUnbanMemberStatement(db, community.apId, body.actor_ap_id),
-        );
-        if (localRequest) {
-          statements.push(
-            db
-              .update(communityJoinRequests)
-              .set({ status: "accepted", processedAt: now })
-              .where(
-                and(
-                  eq(communityJoinRequests.communityApId, community.apId),
-                  eq(communityJoinRequests.actorApId, body.actor_ap_id),
-                  eq(communityJoinRequests.status, "pending"),
-                ),
-              ) as D1Statement,
-          );
-        }
-        await runBatch(db, statements as [D1Statement, ...D1Statement[]]);
-        // The durable intent is committed above; Queue is only a best-effort
-        // wakeup, so an outage cannot turn a committed approval into a 500.
-        await preparedResponse?.publish();
-      }
-
-      return c.json({ success: true });
-    },
+    decideJoinRequest("accept"),
   );
-
-  // POST /api/communities/:identifier/requests/reject - Reject join request
   communitiesRouter.post(
     "/:identifier/requests/reject",
-    async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
-      const actor = c.get("actor");
-      if (!actor) return c.json({ error: "Unauthorized" }, 401);
+    decideJoinRequest("reject"),
+  );
+}
 
-      const identifier = c.req.param("identifier")!;
-      const db = c.get("db");
-      const body = await c.req.json<{ actor_ap_id: string }>();
+function decideJoinRequest(decision: "accept" | "reject") {
+  return async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+    const actor = c.get("actor");
+    if (!actor) return c.json({ error: "Unauthorized" }, 401);
 
-      if (!body.actor_ap_id) {
-        return c.json({ error: "actor_ap_id required" }, 400);
-      }
+    const identifier = c.req.param("identifier")!;
+    const db = c.get("db");
+    const body = await c.req.json<{ actor_ap_id: string }>();
+    if (!body.actor_ap_id) {
+      return c.json({ error: "actor_ap_id required" }, 400);
+    }
 
-      const { community } = await fetchCommunityId(c, identifier);
-      if (!community) {
-        return c.json({ error: "Community not found" }, 404);
-      }
+    const { community } = await fetchCommunityId(c, identifier);
+    if (!community) {
+      return c.json({ error: "Community not found" }, 404);
+    }
 
-      const manager = await requireManager(db, community.apId, actor.ap_id);
-      if (!manager) {
-        return c.json({ error: "Forbidden" }, 403);
-      }
+    const manager = await requireManager(db, community.apId, actor.ap_id);
+    if (!manager) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (
+      decision === "accept" &&
+      (await isActorBlockedStrict(db, body.actor_ap_id))
+    ) {
+      return c.json({ error: "Join request not found" }, 404);
+    }
 
-      const localRequest = await db
-        .select()
-        .from(communityJoinRequests)
-        .where(
-          and(
-            eq(communityJoinRequests.communityApId, community.apId),
-            eq(communityJoinRequests.actorApId, body.actor_ap_id),
-            eq(communityJoinRequests.status, "pending"),
-          ),
-        )
-        .get();
-      const pendingEdge = await db
-        .select({ activityApId: follows.activityApId })
-        .from(follows)
-        .where(
-          and(
-            eq(follows.followerApId, body.actor_ap_id),
-            eq(follows.followingApId, community.apId),
-            eq(follows.status, "pending"),
-          ),
-        )
-        .get();
-      if (!localRequest && !pendingEdge) {
-        return c.json({ error: "Join request not found" }, 404);
-      }
+    // Local approvals are stored in community_join_requests. Federated
+    // approvals use a pending Follow to the Group, whose actor may be cached.
+    const localRequest = await db
+      .select()
+      .from(communityJoinRequests)
+      .where(
+        and(
+          eq(communityJoinRequests.communityApId, community.apId),
+          eq(communityJoinRequests.actorApId, body.actor_ap_id),
+          eq(communityJoinRequests.status, "pending"),
+        ),
+      )
+      .get();
+    const pendingEdge = await db
+      .select({ activityApId: follows.activityApId })
+      .from(follows)
+      .where(
+        and(
+          eq(follows.followerApId, body.actor_ap_id),
+          eq(follows.followingApId, community.apId),
+          eq(follows.status, "pending"),
+        ),
+      )
+      .get();
+    if (!localRequest && !pendingEdge) {
+      return c.json({ error: "Join request not found" }, 404);
+    }
 
-      const now = new Date().toISOString();
-      const statements: D1Statement[] = [];
-
+    const now = new Date().toISOString();
+    const localAccept =
+      decision === "accept" && isLocal(body.actor_ap_id, c.env.APP_URL);
+    let statements: D1Statement[];
+    let preparedResponse: Awaited<ReturnType<typeof prepareResponseIfRemote>> =
+      null;
+    if (localAccept) {
+      statements = [
+        ...prepareAddMemberStatements(
+          db,
+          community.apId,
+          body.actor_ap_id,
+          "member",
+          now,
+        ),
+        prepareUnbanMemberStatement(db, community.apId, body.actor_ap_id),
+      ];
+    } else if (decision === "accept") {
+      // Federated approval is an accepted Follow. Its wire response references
+      // the original Follow activity when the pending edge carries an ID.
+      preparedResponse = pendingEdge?.activityApId
+        ? await prepareResponseIfRemote(
+            c.env,
+            db,
+            c.env.APP_URL,
+            "Accept",
+            community.apId,
+            body.actor_ap_id,
+            pendingEdge.activityApId,
+          )
+        : null;
+      statements = [
+        db
+          .update(follows)
+          .set({ status: "accepted", acceptedAt: now })
+          .where(
+            and(
+              eq(follows.followerApId, body.actor_ap_id),
+              eq(follows.followingApId, community.apId),
+              eq(follows.status, "pending"),
+            ),
+          ) as D1Statement,
+      ];
+      if (preparedResponse) statements.push(...preparedResponse.statements);
+      statements.push(
+        prepareUnbanMemberStatement(db, community.apId, body.actor_ap_id),
+      );
+    } else {
+      statements = [];
       if (pendingEdge) {
         statements.push(
           db
@@ -318,11 +234,7 @@ export function registerMembershipRequestRoutes(
             ) as D1Statement,
         );
       }
-
-      // A remote approval request exists as a pending Follow edge. Reject it
-      // with the Group actor and commit the edge removal, Activity, and durable
-      // delivery intent together so the local and remote states cannot diverge.
-      const preparedResponse = pendingEdge
+      preparedResponse = pendingEdge
         ? await prepareResponseIfRemote(
             c.env,
             db,
@@ -334,28 +246,31 @@ export function registerMembershipRequestRoutes(
           )
         : null;
       if (preparedResponse) statements.push(...preparedResponse.statements);
+    }
 
-      if (localRequest) {
-        statements.push(
-          db
-            .update(communityJoinRequests)
-            .set({ status: "rejected", processedAt: now })
-            .where(
-              and(
-                eq(communityJoinRequests.communityApId, community.apId),
-                eq(communityJoinRequests.actorApId, body.actor_ap_id),
-                eq(communityJoinRequests.status, "pending"),
-              ),
-            ) as D1Statement,
-        );
-      }
+    if (localRequest) {
+      statements.push(
+        db
+          .update(communityJoinRequests)
+          .set({
+            status: decision === "accept" ? "accepted" : "rejected",
+            processedAt: now,
+          })
+          .where(
+            and(
+              eq(communityJoinRequests.communityApId, community.apId),
+              eq(communityJoinRequests.actorApId, body.actor_ap_id),
+              eq(communityJoinRequests.status, "pending"),
+            ),
+          ) as D1Statement,
+      );
+    }
 
-      await runBatch(db, statements as [D1Statement, ...D1Statement[]]);
-      // The durable intent is committed above; Queue is only a best-effort
-      // wakeup, so an outage cannot turn a committed rejection into a 500.
-      await preparedResponse?.publish();
+    await runBatch(db, statements as [D1Statement, ...D1Statement[]]);
+    // The durable intent commits with the decision. Federated acceptance and
+    // rejection keep their post-commit Queue wakeup turn.
+    if (!localAccept) await preparedResponse?.publish();
 
-      return c.json({ success: true });
-    },
-  );
+    return c.json({ success: true });
+  };
 }
