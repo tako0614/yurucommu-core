@@ -627,10 +627,10 @@ test("PRIVATE community icon stays members-only", async () => {
 
 test("no full-table LIKE scan path remains in media authorization", async () => {
   // The fix must not reintroduce a leading-wildcard LIKE over attachments_json.
-  // Assert statically that the route source contains no such scan and instead
+  // Assert statically that the read-access source contains no such scan and instead
   // relies on the indexed media_uploads + objects.attributed_to lookups.
   const src = await readFile(
-    new URL("../../routes/media.ts", import.meta.url),
+    new URL("../../lib/media-read-access.ts", import.meta.url),
     "utf8",
   );
   // No drizzle `like(...)` operator anywhere (the old scan used like()).
