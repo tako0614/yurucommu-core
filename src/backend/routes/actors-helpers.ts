@@ -1,12 +1,9 @@
 import type { Context } from "hono";
-import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
-import { actorCache, actors } from "../../db/index.ts";
 import { selectViewerPostInteractionRows } from "../lib/post-interaction-rows.ts";
 import type { ActorInfo } from "../lib/actor-display-info.ts";
 import type { Actor, Env, Variables } from "../types.ts";
-import { actorApId, formatUsername } from "../lib/ap-ids.ts";
-import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
+import { formatUsername } from "../lib/ap-ids.ts";
 
 export { loadActorInfoMap, type ActorInfo } from "../lib/actor-display-info.ts";
 
@@ -107,113 +104,6 @@ export function formatActorSummary(
     icon_url: info?.iconUrl || null,
     summary: info?.summary ?? null,
   };
-}
-
-// The cache has no unique (username, host) key. Bound the inspected set and
-// refuse ambiguity instead of letting insertion/query order choose an actor.
-const MAX_CACHED_HANDLE_CANDIDATES = 100;
-
-function handleHost(domain: string, protocol: string): string | null {
-  if (protocol !== "https:" && protocol !== "http:") return null;
-  // A handle's domain is an authority, never a URL/path/query or userinfo.
-  if (!domain || /[\s\\\/?#@%]/u.test(domain) || domain.endsWith(":"))
-    return null;
-  try {
-    const parsed = new URL(`${protocol}//${domain}`);
-    if (
-      parsed.username ||
-      parsed.password ||
-      parsed.pathname !== "/" ||
-      parsed.search ||
-      parsed.hash ||
-      !parsed.hostname
-    )
-      return null;
-    return parsed.host;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Resolve an identifier (AP ID, @user@domain, or bare username) to an AP ID string.
- * Returns null when the identifier cannot be resolved.
- */
-export async function resolveActorApId(
-  db: Database,
-  baseUrl: string,
-  identifier: string,
-): Promise<string | null> {
-  if (identifier.startsWith("http")) return identifier;
-
-  if (!identifier.includes("@")) return actorApId(baseUrl, identifier);
-
-  const stripped = identifier.replace(/^@/, "");
-  const parts = stripped.split("@");
-  const username = parts[0];
-  if (!username) return null;
-
-  if (parts.length === 1) return actorApId(baseUrl, username);
-
-  const domain = parts.slice(1).join("@");
-  if (handleHost(domain, "https:") === null) return null;
-  const localUrl = new URL(baseUrl);
-  if (handleHost(domain, localUrl.protocol) === localUrl.host) {
-    return actorApId(baseUrl, username);
-  }
-
-  const cached = await db
-    .select({ apId: actorCache.apId })
-    .from(actorCache)
-    .where(eq(actorCache.preferredUsername, username))
-    .limit(MAX_CACHED_HANDLE_CANDIDATES + 1);
-  if (cached.length > MAX_CACHED_HANDLE_CANDIDATES) return null;
-
-  let resolved: string | null = null;
-  for (const candidate of cached) {
-    try {
-      const url = new URL(candidate.apId);
-      if (url.username || url.password) continue;
-      // URL parsing supplies case/IDNA/IPv6/default-port normalization. Use
-      // the candidate's actual scheme so HTTP and HTTPS default ports stay
-      // distinct from non-default ports. Path/query text never selects host.
-      const host = handleHost(domain, url.protocol);
-      if (host === null || url.host !== host) continue;
-      if (
-        resolved &&
-        (new URL(resolved).search !== url.search ||
-          !isSameActivityPubActor(resolved, candidate.apId))
-      ) {
-        return null;
-      }
-      resolved ??= candidate.apId;
-    } catch {
-      // A malformed legacy cache row cannot satisfy a valid handle.
-    }
-  }
-  return resolved;
-}
-
-/**
- * Check that an actor exists in either the local or cached table.
- */
-export async function actorExists(
-  db: Database,
-  apId: string,
-): Promise<boolean> {
-  const [local, cached] = await Promise.all([
-    db
-      .select({ apId: actors.apId })
-      .from(actors)
-      .where(and(eq(actors.apId, apId), sql`${actors.deletedAt} IS NULL`))
-      .get(),
-    db
-      .select({ apId: actorCache.apId })
-      .from(actorCache)
-      .where(eq(actorCache.apId, apId))
-      .get(),
-  ]);
-  return !!(local || cached);
 }
 
 /**

@@ -14,7 +14,6 @@ import {
 } from "drizzle-orm";
 import {
   activities,
-  actorCache,
   actors,
   follows,
   inbox,
@@ -49,7 +48,6 @@ import { CacheTags, CacheTTL, withCache } from "../middleware/cache.ts";
 import {
   type AppContext,
   type ProfileField,
-  actorExists,
   isValidHttpUrl,
   isValidProfileImageUrl,
   loadActorInfoMap,
@@ -59,9 +57,14 @@ import {
   MAX_PROFILE_SUMMARY_LENGTH,
   MAX_PROFILE_URL_LENGTH,
   requireActor,
-  resolveActorApId,
   sanitizeProfileFields,
 } from "./actors-helpers.ts";
+import {
+  actorExists,
+  resolveActorApId,
+  selectCachedActorProfile,
+  selectLocalActorProfile,
+} from "../lib/actor-profile-queries.ts";
 import { listFollowRelation } from "./actors-follow-relations.ts";
 import { registerActorPersonalModerationRoutes } from "./actor-personal-moderation-routes.ts";
 import { reapReplacedMediaUrl } from "../lib/object-delete-cascade.ts";
@@ -430,30 +433,7 @@ actorsRoute.get("/:identifier", async (c) => {
   if (!apId) return c.json({ error: "Actor not found" }, 404);
 
   // Try local actor first
-  const localActor = await db
-    .select({
-      apId: actors.apId,
-      preferredUsername: actors.preferredUsername,
-      name: actors.name,
-      summary: actors.summary,
-      iconUrl: actors.iconUrl,
-      headerUrl: actors.headerUrl,
-      role: actors.role,
-      followerCount: actors.followerCount,
-      followingCount: actors.followingCount,
-      postCount: actors.postCount,
-      isPrivate: actors.isPrivate,
-      createdAt: actors.createdAt,
-      fieldsJson: actors.fieldsJson,
-      alsoKnownAsJson: actors.alsoKnownAsJson,
-      movedTo: actors.movedTo,
-    })
-    .from(actors)
-    // Exclude tombstoned local actors so a deleted handle is not served as a
-    // live profile (consistent with the notDeleted filter used by the actor
-    // list and federation-serving queries).
-    .where(and(eq(actors.apId, apId), notDeleted(actors)))
-    .get();
+  const localActor = await selectLocalActorProfile(db, apId);
 
   if (!localActor) {
     // A cached remote actor remains in storage so an operator unblock can be
@@ -463,11 +443,7 @@ actorsRoute.get("/:identifier", async (c) => {
     if (await isActorBlockedStrict(db, apId)) {
       return c.json({ error: "Actor not found" }, 404);
     }
-    let cachedActor = await db
-      .select()
-      .from(actorCache)
-      .where(eq(actorCache.apId, apId))
-      .get();
+    let cachedActor = await selectCachedActorProfile(db, apId);
     if (!cachedActor) {
       // A Follow edge can outlive the optional presentation cache (for
       // example after cache eviction or an interrupted refresh). The profile
@@ -520,11 +496,7 @@ actorsRoute.get("/:identifier", async (c) => {
         // Another entry path may have successfully cached the actor while this
         // claimed network request was failing. The failure update is fenced by
         // actor_cache existence; re-read before returning a stale 410/503.
-        cachedActor = await db
-          .select()
-          .from(actorCache)
-          .where(eq(actorCache.apId, apId))
-          .get();
+        cachedActor = await selectCachedActorProfile(db, apId);
         if (!cachedActor) {
           return remoteActorFetchFailureResponse(c, failure);
         }

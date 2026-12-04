@@ -6,8 +6,8 @@ import {
   type AppContext,
   formatActorSummary,
   loadActorInfoMap,
-  resolveActorApId,
 } from "./actors-helpers.ts";
+import { resolveActorApId } from "../lib/actor-profile-queries.ts";
 
 /**
  * Shared handler for followers / following lists.
