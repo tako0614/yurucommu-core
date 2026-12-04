@@ -18,7 +18,6 @@ import {
   actors,
   follows,
   inbox,
-  mediaUploads,
   notDeleted,
   nowIso,
   objects,
@@ -49,6 +48,7 @@ import { deleteLocalAccount } from "../lib/account-deletion-lifecycle.ts";
 import { CacheTags, CacheTTL, withCache } from "../middleware/cache.ts";
 import {
   type AppContext,
+  type ProfileField,
   actorExists,
   isValidHttpUrl,
   isValidProfileImageUrl,
@@ -60,6 +60,7 @@ import {
   MAX_PROFILE_URL_LENGTH,
   requireActor,
   resolveActorApId,
+  sanitizeProfileFields,
 } from "./actors-helpers.ts";
 import { listFollowRelation } from "./actors-follow-relations.ts";
 import { registerActorPersonalModerationRoutes } from "./actor-personal-moderation-routes.ts";
@@ -68,15 +69,7 @@ import { safeUrlJoin } from "../lib/activitypub-helpers.ts";
 import { isActorBlockedStrict } from "../lib/blocklist.ts";
 import { encodeFeedCursor, feedCursorWhere } from "../lib/feed-cursor.ts";
 import { logger } from "../lib/logger.ts";
-import {
-  exportByteLimit,
-  ExportJsonWriter,
-  ExportInputTooLarge,
-  ExportReadBudget,
-  ExportTooLarge,
-  readExportPage,
-  writeExportCollection,
-} from "./actor-export.ts";
+import { exportActorArchive } from "./actor-export.ts";
 import { isAccountDeletionWriteConflict } from "../lib/errors.ts";
 import { excludeModeratedActors } from "../lib/feed-exclude.ts";
 import {
@@ -119,42 +112,8 @@ function remoteActorFetchFailureResponse(
   );
 }
 
-// Mastodon-parity profile metadata limits. Mastodon caps profile fields at 4
-// rows with bounded name/value lengths; we mirror that to keep the served
-// actor document and federated Update(Person) bounded.
-const MAX_PROFILE_FIELDS = 4;
-const MAX_PROFILE_FIELD_NAME_LENGTH = 255;
-const MAX_PROFILE_FIELD_VALUE_LENGTH = 255;
 // Bound declared aliases (alsoKnownAs) so the actor document stays bounded.
 const MAX_ALSO_KNOWN_AS = 10;
-// Personal-portability row caps, in addition to the encoded response budget.
-const MAX_EXPORT_POSTS = 5000;
-const MAX_EXPORT_RELATIONS = 10000;
-const MAX_EXPORT_MEDIA = 10000;
-
-type ProfileField = { name: string; value: string };
-
-/**
- * Sanitize a structured profile fields payload into a bounded array of
- * { name, value } rows. Non-string / empty rows are dropped; the result is
- * capped at MAX_PROFILE_FIELDS with trimmed, length-bounded values.
- */
-function sanitizeProfileFields(input: unknown): ProfileField[] {
-  if (!Array.isArray(input)) return [];
-  const out: ProfileField[] = [];
-  for (const row of input) {
-    if (out.length >= MAX_PROFILE_FIELDS) break;
-    if (!row || typeof row !== "object") continue;
-    const name = (row as { name?: unknown }).name;
-    const value = (row as { value?: unknown }).value;
-    if (typeof name !== "string" || typeof value !== "string") continue;
-    const trimmedName = name.trim().slice(0, MAX_PROFILE_FIELD_NAME_LENGTH);
-    const trimmedValue = value.trim().slice(0, MAX_PROFILE_FIELD_VALUE_LENGTH);
-    if (trimmedName.length === 0 && trimmedValue.length === 0) continue;
-    out.push({ name: trimmedName, value: trimmedValue });
-  }
-  return out;
-}
 
 /**
  * Render stored profile fields as PropertyValue attachments for the federated
@@ -1031,234 +990,7 @@ actorsRoute.post("/me/move", async (c) => {
   return c.json({ success: true, moved_to: target });
 });
 
-// Personal-portability JSON export, bounded by both rows and encoded bytes.
-// This is a synchronous portability aid, not a streaming full backup.
-actorsRoute.get("/me/export", async (c) => {
-  const result = requireActor(c);
-  if (result instanceof Response) return result;
-  const maxBytes = exportByteLimit(c.env.YURUCOMMU_EXPORT_MAX_BYTES);
-  if (maxBytes === null) {
-    return c.json(
-      {
-        error: "Invalid export byte limit configuration",
-        code: "EXPORT_LIMIT_INVALID",
-      },
-      503,
-    );
-  }
-  const db = c.get("db");
-  const actorApIdVal = result.ap_id;
-  const inputBudget = new ExportReadBudget(maxBytes);
-  const writer = new ExportJsonWriter(maxBytes);
-  try {
-    const profileFields = {
-      apId: actors.apId,
-      type: actors.type,
-      preferredUsername: actors.preferredUsername,
-      name: actors.name,
-      summary: actors.summary,
-      iconUrl: actors.iconUrl,
-      headerUrl: actors.headerUrl,
-      isPrivate: actors.isPrivate,
-      role: actors.role,
-      createdAt: actors.createdAt,
-      fieldsJson: actors.fieldsJson,
-      alsoKnownAsJson: actors.alsoKnownAsJson,
-      movedTo: actors.movedTo,
-    };
-    const [profileRow] = await readExportPage(
-      db,
-      inputBudget,
-      profileFields,
-      db
-        .select(profileFields)
-        .from(actors)
-        .where(eq(actors.apId, actorApIdVal))
-        .limit(1),
-    );
-    if (!profileRow) return c.json({ error: "Actor not found" }, 404);
-
-    writer.append(
-      '{"@context":"https://www.w3.org/ns/activitystreams","exported_at":',
-    );
-    writer.value(new Date().toISOString());
-    writer.append(',"actor":');
-    writer.value({
-      ap_id: profileRow.apId,
-      type: profileRow.type,
-      preferred_username: profileRow.preferredUsername,
-      name: profileRow.name,
-      summary: profileRow.summary,
-      icon_url: profileRow.iconUrl,
-      header_url: profileRow.headerUrl,
-      is_private: profileRow.isPrivate,
-      role: profileRow.role,
-      created_at: profileRow.createdAt,
-      fields: sanitizeProfileFields(safeJsonParse(profileRow.fieldsJson, [])),
-      also_known_as: safeJsonParse<string[]>(profileRow.alsoKnownAsJson, []),
-      moved_to: profileRow.movedTo,
-      username: formatUsername(profileRow.apId, profileRow.preferredUsername),
-    });
-    const outboxFields = {
-      apId: objects.apId,
-      type: objects.type,
-      content: objects.content,
-      summary: objects.summary,
-      attachmentsJson: objects.attachmentsJson,
-      inReplyTo: objects.inReplyTo,
-      visibility: objects.visibility,
-      communityApId: objects.communityApId,
-      published: objects.published,
-      updated: objects.updated,
-    };
-    writer.append(',"outbox":');
-    await writeExportCollection(
-      writer,
-      (limit, offset) =>
-        readExportPage(
-          db,
-          inputBudget,
-          outboxFields,
-          db
-            .select(outboxFields)
-            .from(objects)
-            .where(
-              and(eq(objects.attributedTo, actorApIdVal), notDeleted(objects)),
-            )
-            .orderBy(desc(objects.published), desc(objects.apId))
-            .limit(limit)
-            .offset(offset),
-          ["published", "apId"],
-        ),
-      MAX_EXPORT_POSTS,
-      (p) => ({
-        ap_id: p.apId,
-        type: p.type,
-        content: p.content,
-        summary: p.summary,
-        attachments: safeJsonParse(p.attachmentsJson, []),
-        in_reply_to: p.inReplyTo,
-        visibility: p.visibility,
-        community_ap_id: p.communityApId,
-        published: p.published,
-        updated: p.updated,
-      }),
-      true,
-    );
-    const followingFields = {
-      followingApId: follows.followingApId,
-      status: follows.status,
-      createdAt: follows.createdAt,
-    };
-    writer.append(',"following":');
-    await writeExportCollection(
-      writer,
-      (limit, offset) =>
-        readExportPage(
-          db,
-          inputBudget,
-          followingFields,
-          db
-            .select(followingFields)
-            .from(follows)
-            .where(eq(follows.followerApId, actorApIdVal))
-            .orderBy(desc(follows.createdAt), desc(follows.followingApId))
-            .limit(limit)
-            .offset(offset),
-          ["createdAt", "followingApId"],
-        ),
-      MAX_EXPORT_RELATIONS,
-      (f) => ({
-        ap_id: f.followingApId,
-        status: f.status,
-        created_at: f.createdAt,
-      }),
-    );
-    const followersFields = {
-      followerApId: follows.followerApId,
-      status: follows.status,
-      createdAt: follows.createdAt,
-    };
-    writer.append(',"followers":');
-    await writeExportCollection(
-      writer,
-      (limit, offset) =>
-        readExportPage(
-          db,
-          inputBudget,
-          followersFields,
-          db
-            .select(followersFields)
-            .from(follows)
-            .where(eq(follows.followingApId, actorApIdVal))
-            .orderBy(desc(follows.createdAt), desc(follows.followerApId))
-            .limit(limit)
-            .offset(offset),
-          ["createdAt", "followerApId"],
-        ),
-      MAX_EXPORT_RELATIONS,
-      (f) => ({
-        ap_id: f.followerApId,
-        status: f.status,
-        created_at: f.createdAt,
-      }),
-    );
-    const mediaFields = {
-      id: mediaUploads.id,
-      r2Key: mediaUploads.r2Key,
-      contentType: mediaUploads.contentType,
-      size: mediaUploads.size,
-      createdAt: mediaUploads.createdAt,
-    };
-    writer.append(',"media":');
-    await writeExportCollection(
-      writer,
-      (limit, offset) =>
-        readExportPage(
-          db,
-          inputBudget,
-          mediaFields,
-          db
-            .select(mediaFields)
-            .from(mediaUploads)
-            .where(eq(mediaUploads.uploaderApId, actorApIdVal))
-            .orderBy(desc(mediaUploads.createdAt), desc(mediaUploads.id))
-            .limit(limit)
-            .offset(offset),
-          ["createdAt", "id"],
-        ),
-      MAX_EXPORT_MEDIA,
-      (m) => ({
-        id: m.id,
-        key: m.r2Key,
-        content_type: m.contentType,
-        size: m.size,
-        created_at: m.createdAt,
-      }),
-    );
-    writer.append("}");
-    c.header(
-      "Content-Disposition",
-      `attachment; filename="${profileRow.preferredUsername}-export.json"`,
-    );
-    return c.body(writer.finish(), 200, {
-      "Content-Type": "application/json; charset=UTF-8",
-    });
-  } catch (error) {
-    if (!(error instanceof ExportTooLarge)) throw error;
-    const inputTooLarge = error instanceof ExportInputTooLarge;
-    return c.json(
-      {
-        error: inputTooLarge
-          ? "Export exceeds the synchronous input byte limit"
-          : "Export exceeds the synchronous byte limit",
-        code: inputTooLarge ? "EXPORT_INPUT_TOO_LARGE" : "EXPORT_TOO_LARGE",
-        max_bytes: maxBytes,
-      },
-      413,
-    );
-  }
-});
+actorsRoute.get("/me/export", exportActorArchive);
 
 // Get actor's followers
 actorsRoute.get("/:identifier/followers", async (c) =>
