@@ -120,6 +120,15 @@ export function createGuardedDatabase(
     }
   }
 
+  function guardedStatement(
+    statement: D1Statement,
+    firstRow = false,
+  ): Promise<unknown> {
+    return guardedBatch([statement]).then(([result]) =>
+      firstRow ? (result as unknown[])[0] : result,
+    );
+  }
+
   function mutationBuilder(value: unknown): value is object {
     if (typeof value !== "object" || value === null) return false;
     const candidate = unwrap(value) as Record<string, unknown>;
@@ -151,21 +160,18 @@ export function createGuardedDatabase(
             fulfilled?: (value: unknown) => unknown,
             rejected?: (reason: unknown) => unknown,
           ) =>
-            guardedBatch([object as ExecutableMutation])
-              .then(([result]) => result)
-              .then(fulfilled, rejected);
+            guardedStatement(object as ExecutableMutation).then(
+              fulfilled,
+              rejected,
+            );
         }
         if (executable && property === "catch") {
           return (rejected?: (reason: unknown) => unknown) =>
-            guardedBatch([object as ExecutableMutation])
-              .then(([result]) => result)
-              .catch(rejected);
+            guardedStatement(object as ExecutableMutation).catch(rejected);
         }
         if (executable && property === "finally") {
           return (callback?: () => void) =>
-            guardedBatch([object as ExecutableMutation])
-              .then(([result]) => result)
-              .finally(callback);
+            guardedStatement(object as ExecutableMutation).finally(callback);
         }
         if (
           executable &&
@@ -178,17 +184,17 @@ export function createGuardedDatabase(
             }
             const mutation = object as ExecutableMutation;
             if (property === "execute") {
-              return guardedBatch([mutation]).then(([result]) => result);
+              return guardedStatement(mutation);
             }
             if (property === "run") {
-              return guardedBatch([
+              return guardedStatement(
                 rawBatchStatement(rawDatabase, mutation.getSQL()),
-              ]).then(([result]) => result);
+              );
             }
             if (property === "values") {
-              return guardedBatch([
+              return guardedStatement(
                 rawBatchStatement(rawDatabase, mutation.getSQL(), "values"),
-              ]).then(([result]) => result);
+              );
             }
             // Drizzle's batch maps a RETURNING builder to selected row objects.
             // For a mutation without RETURNING, its default batch result is a
@@ -201,11 +207,9 @@ export function createGuardedDatabase(
                 property === "all"
                   ? rawBatchStatement(rawDatabase, mutation.getSQL(), "all")
                   : rawBatchStatement(rawDatabase, mutation.getSQL(), "get");
-              return guardedBatch([raw]).then(([result]) => result);
+              return guardedStatement(raw);
             }
-            return guardedBatch([mutation]).then(([rows]) =>
-              property === "get" ? (rows as unknown[])[0] : rows,
-            );
+            return guardedStatement(mutation, property === "get");
           };
         }
         if (typeof value !== "function") return value;
