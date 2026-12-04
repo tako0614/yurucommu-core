@@ -1,11 +1,14 @@
 /** Call lifecycle and effect coordination for the candidate Actor adapter. */
 import { CallHub, type CallRecord, type HubPort } from "./call-hub-core.ts";
 import {
-  isTerminalCallState,
   parseClientToHubFrame,
   parseRtcSignalEnvelope,
   type HubToClientFrame,
 } from "../../../packages/api/src/types/call.ts";
+import {
+  listStoredCallRecords,
+  writeCallRecordSnapshot,
+} from "./calls/call-record-storage.ts";
 import {
   consumeOneTimeTicket,
   mintOneTimeTicket,
@@ -301,17 +304,13 @@ export class CallSignalingRuntime {
         persist: (call) => {
           const snapshot = structuredClone(call);
           effects.add(async () => {
-            if (isTerminalCallState(snapshot.state))
-              await this.storage.delete(`call:${snapshot.callId}`);
-            else await this.storage.put(`call:${snapshot.callId}`, snapshot);
+            await writeCallRecordSnapshot(snapshot, () => this.storage);
             await base.persist?.(snapshot);
           }, true);
         },
         ring: (envelope) => effects.add(() => base.ring?.(envelope)),
       });
-      hub.hydrate([
-        ...(await this.storage.list<CallRecord>({ prefix: "call:" })).values(),
-      ]);
+      hub.hydrate([...(await listStoredCallRecords(this.storage)).values()]);
     }
     if (this.relay && hub) {
       for (const pending of await this.relay.journal.pending()) {
