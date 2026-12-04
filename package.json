@@ -36,6 +36,7 @@
     "packages/api/src/lib/api/normalize-actor.ts",
     "packages/api/src/lib/api/normalize.ts",
     "packages/api/src/lib/api/notes.ts",
+    "packages/api/src/lib/api/notification-pushers.ts",
     "packages/api/src/lib/api/notification-target.ts",
     "packages/api/src/lib/api/notifications.ts",
     "packages/api/src/lib/api/posts.ts",
