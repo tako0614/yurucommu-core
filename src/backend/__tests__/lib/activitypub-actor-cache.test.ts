@@ -10,14 +10,14 @@ import {
   runBatch,
 } from "../../../db/index.ts";
 import { parseRemoteActor } from "../../lib/activitypub-validators.ts";
+import { buildActorCacheFields } from "../../lib/activitypub-actor-cache.ts";
 import {
-  buildActorCacheFields,
   claimRemoteActorFetch,
   clearRemoteActorFetchFailure,
   getRemoteActorFetchFailure,
   reapRemoteActorFetchFailures,
   recordRemoteActorFetchFailure,
-} from "../../lib/activitypub-actor-cache.ts";
+} from "../../lib/remote-actor-fetch-failures.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 // Spin up an in-memory libsql database with the real actor_cache schema so we
