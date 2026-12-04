@@ -1,12 +1,12 @@
 import { Hono } from "hono";
-import { and, desc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, notExists, or, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
 import { formatUsername, parseLimit, parseOffset } from "../lib/ap-ids.ts";
 import { isSafeRemoteUrl, normalizeRemoteDomain } from "../lib/ssrf.ts";
 import { signRequest } from "../lib/ap-signing.ts";
 import { fetchWithTimeout } from "../lib/federation-fetch.ts";
 import { getInstanceFetchSigner } from "./activitypub/query-helpers.ts";
-import { actorCache, actors, notDeleted, objects } from "../../db/index.ts";
+import { actorCache, actors, notDeleted } from "../../db/index.ts";
 import {
   literalSearchContains,
   postContentSearchPredicate,
@@ -21,10 +21,14 @@ import {
   isDomainBlocked,
 } from "../lib/blocklist.ts";
 import {
-  createSearchPostFields,
-  enrichPosts,
-} from "../lib/search-post-results.ts";
-import { excludeModeratedActors } from "../lib/feed-exclude.ts";
+  ALLOWED_POST_SORTS,
+  HASHTAG_SEARCH_SCAN_CAP,
+  selectHashtagPostCandidates,
+  selectKeywordSearchPostPage,
+  selectTrendingPostContents,
+  TRENDING_SCAN_LIMIT,
+} from "../lib/search-post-queries.ts";
+import { enrichPosts } from "../lib/search-post-results.ts";
 import { withCache } from "../middleware/cache.ts";
 
 const log = logger.child({ component: "search" });
@@ -33,15 +37,6 @@ const log = logger.child({ component: "search" });
 // per-viewer data, so the response is identical for every caller. Cache it
 // for 10 minutes to avoid re-scanning recent posts on every request.
 const TRENDING_HASHTAGS_TTL = 600;
-// Ceiling on the trending post scan. Hashtags are extracted from post CONTENT
-// in JS (D1/SQLite has no REGEXP, and tags_json is only populated by local
-// posts — federated inbound posts would be missed by a tags_json aggregation),
-// so this bounds memory on a cache miss. It is a memory bound, NOT a silent
-// window truncation: if a scan returns exactly this many rows we log that older
-// in-window posts went uncounted. The scalable fix (an FTS / normalized-tags
-// index aggregated in SQL) is tracked as deferred search work.
-const TRENDING_SCAN_LIMIT = 2000;
-
 const search = new Hono<{ Bindings: Env; Variables: Variables }>();
 const REMOTE_FETCH_TIMEOUT_MS = 10000;
 
@@ -51,9 +46,6 @@ const REMOTE_FETCH_TIMEOUT_MS = 10000;
 
 const ALLOWED_ACTOR_SORTS = ["relevance", "followers", "recent"] as const;
 type ActorSort = (typeof ALLOWED_ACTOR_SORTS)[number];
-
-const ALLOWED_POST_SORTS = ["recent", "popular"] as const;
-type PostSort = (typeof ALLOWED_POST_SORTS)[number];
 
 function validateSort<T extends string>(
   value: string | undefined,
@@ -66,73 +58,11 @@ function validateSort<T extends string>(
   return fallback;
 }
 
-// ---------------------------------------------------------------------------
-// Shared helpers (file-local, not exported)
-// ---------------------------------------------------------------------------
-
-/**
- * Public-searchability guard shared by every anonymous-reachable post search
- * (/posts, /hashtag, /hashtags/trending).
- *
- * Community-scoped Notes are persisted as visibility="public" but carry a
- * non-"[]" audienceJson (the community read-gate). Filtering on visibility
- * alone would leak private-community post content (and, via trending, tag
- * names/counts) to anonymous or non-member callers. Both guards MUST be
- * applied together; centralizing them here prevents the two conditions from
- * drifting apart across the three search routes.
- *
- * Pass content/recency predicates as extra args; they are AND-ed with the
- * public-scope guard.
- */
-function publicSearchableWhere(...extra: Parameters<typeof and>) {
-  return and(
-    // Search/trending surface POSTS only. Stories are stored as type='Story'
-    // with visibility='public' (their text lives in attachmentsJson, so content
-    // is empty today and they don't currently match), but gating on type keeps
-    // search consistent with the timeline + outbox and stops any non-Note object
-    // that ever carries content from leaking in.
-    eq(objects.type, "Note"),
-    eq(objects.visibility, "public"),
-    eq(objects.audienceJson, "[]"),
-    // Exclude soft-deleted/tombstoned objects, matching the takos-tools search
-    // path (which already filters isNull(deletedAt)). Objects are hard-deleted
-    // today so this is currently a no-op, but it keeps the two search surfaces
-    // consistent and future-proofs against any object soft-delete.
-    isNull(objects.deletedAt),
-    ...extra,
-  );
-}
-
-/** Build orderBy for post queries. A unique tiebreaker (`apId`) makes the sort
- * TOTAL: `published` is a non-unique ISO-timestamp text (imported AP posts often
- * share a whole second) and `likeCount` ties trivially, so without it SQLite
- * gives no stable order for equal-key rows — across two independent OFFSET
- * queries a tied row could shift into the already-consumed window and never be
- * returned (the notifications keyset cursor uses a composite for the same
- * reason). `apId` is the objects PK, so the ordering is unambiguous. */
-function postOrderByDrizzle(sort: PostSort) {
-  if (sort === "popular") {
-    return [
-      desc(objects.likeCount),
-      desc(objects.published),
-      desc(objects.apId),
-    ];
-  }
-  return [desc(objects.published), desc(objects.apId)];
-}
-
-// Ceiling on the hashtag-search candidate scan. The `LIKE '%#tag%'` prefilter
-// returns a superset (substring matches); the exact whole-token filter then runs
-// in JS (SQLite has no REGEXP). This bounds memory; if a scan hits the ceiling we
-// log so deep results on a busy instance aren't silently dropped.
-const HASHTAG_SEARCH_SCAN_CAP = 1000;
 // Per-source (local + cached) row cap for actor search before the union/sort/
 // slice. Generous for a single-user instance; bounds the in-memory merge.
 const ACTOR_SEARCH_SCAN_CAP = 200;
 
 export { postContentSearchPredicate };
-
-const searchPostFields = createSearchPostFields();
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -312,22 +242,14 @@ search.get("/posts", async (c) => {
   const limit = parseLimit(c.req.query("limit"), 20, 50);
   const offset = parseOffset(c.req.query("offset"), 0, 10000);
 
-  // Fetch one extra past the page to report has_more without a COUNT.
-  const rows = await db
-    .select(searchPostFields)
-    .from(objects)
-    .where(
-      publicSearchableWhere(
-        postContentSearchPredicate(query),
-        // Suppress blocked/muted authors so keyword search honors the same
-        // moderation filter the home/timeline/notifications feeds apply
-        // (undefined for an anonymous viewer → and() drops it).
-        excludeModeratedActors(actor?.ap_id ?? ""),
-      ),
-    )
-    .orderBy(...postOrderByDrizzle(sort))
-    .limit(limit + 1)
-    .offset(offset);
+  const rows = await selectKeywordSearchPostPage(
+    db,
+    query,
+    sort,
+    limit,
+    offset,
+    actor,
+  );
 
   const has_more = rows.length > limit;
   const posts = has_more ? rows.slice(0, limit) : rows;
@@ -465,31 +387,9 @@ search.get("/hashtag/:tag", async (c) => {
   const sort = validateSort(c.req.query("sort"), ALLOWED_POST_SORTS, "recent");
   const limit = parseLimit(c.req.query("limit"), 50, 100);
   const offset = parseOffset(c.req.query("offset"), 0, 10000);
-  const hashtagPattern = `#${tag}`;
   const tagLower = tag.toLowerCase();
 
-  // instr() (literal, lowercased for case-insensitivity), NOT `LIKE '%...%'`: a
-  // long #tag would trip D1's LIKE pattern-complexity limit (SQLITE_ERROR 7500).
-  // This is a SUPERSET prefilter; the exact #tag check below narrows it.
-  const postWhere = publicSearchableWhere(
-    sql`instr(lower(${objects.content}), lower(${hashtagPattern})) > 0`,
-    // Same block/mute moderation filter as the feeds (see /search/posts).
-    excludeModeratedActors(actor?.ap_id ?? ""),
-  );
-
-  // `LIKE '%#tag%'` is a SUPERSET prefilter: it also matches longer tags that
-  // share the prefix (searching "#deploy" would otherwise return "#deployed").
-  // SQLite has no REGEXP, so fetch the ordered candidates and keep only those
-  // whose content carries the tag as a WHOLE token (matching trending + the
-  // client linkifier). Filtering after the DB sort preserves recent/popular
-  // order; pagination + total are computed on the exact-matched set so they stay
-  // consistent. Content-based, so federated posts (no tags_json) are covered.
-  const candidates = await db
-    .select(searchPostFields)
-    .from(objects)
-    .where(postWhere)
-    .orderBy(...postOrderByDrizzle(sort))
-    .limit(HASHTAG_SEARCH_SCAN_CAP);
+  const candidates = await selectHashtagPostCandidates(db, tag, sort, actor);
 
   if (candidates.length === HASHTAG_SEARCH_SCAN_CAP) {
     log.warn("hashtag search hit candidate ceiling; deep results may be cut", {
@@ -534,12 +434,7 @@ search.get(
 
     const db = c.get("db");
 
-    const posts = await db
-      .select({ content: objects.content })
-      .from(objects)
-      .where(publicSearchableWhere(gt(objects.published, sinceDate)))
-      .orderBy(desc(objects.published))
-      .limit(TRENDING_SCAN_LIMIT);
+    const posts = await selectTrendingPostContents(db, sinceDate);
 
     if (posts.length === TRENDING_SCAN_LIMIT) {
       // No silent truncation: the requested `days` window held more public posts
