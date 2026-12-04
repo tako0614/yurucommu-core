@@ -1,11 +1,5 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
-import {
-  activities,
-  communities,
-  follows,
-  objectRecipients,
-  objects,
-} from "../../../../db/index.ts";
+import { activities, communities, follows } from "../../../../db/index.ts";
 import { activityApId, generateId, isLocal } from "../../../lib/ap-ids.ts";
 import { enqueueDeliveryToActor } from "../../../lib/delivery/queue.ts";
 import { isSameActivityPubActor } from "../../../lib/activitypub-actor-identity.ts";

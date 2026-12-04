@@ -58,7 +58,6 @@ import {
   resumeEndpointRecovery,
 } from "./endpoint-recovery.ts";
 import {
-  type QueueEnv,
   requireQueue,
   sendDlqMessage,
   sendQueueMessage,

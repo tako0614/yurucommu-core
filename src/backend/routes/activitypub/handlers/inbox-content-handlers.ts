@@ -3,11 +3,8 @@ import { createGuardedDatabase } from "../../../../db/guarded-writes.ts";
 import { admissionGuard } from "../../../lib/account-deletion-admission.ts";
 import { and, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
-  activities,
   actorCache,
   actors,
-  communities,
-  inbox as inboxTable,
   inboundObjectDeletions,
   objects,
   storyVotes,

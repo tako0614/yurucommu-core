@@ -33,10 +33,7 @@ import type {
   DeliveryDlqMessageV1,
   DeliveryQueueMessageV1,
 } from "./lib/delivery/types.ts";
-import {
-  buildDeliverEndpointMessage,
-  enqueuePendingDeliveryEndpointJobs,
-} from "./lib/delivery/queue.ts";
+import { enqueuePendingDeliveryEndpointJobs } from "./lib/delivery/queue.ts";
 import { enqueuePendingDeliveryResolutionJobs } from "./lib/delivery/resolution-outbox.ts";
 import { enqueuePendingDeliveryFanoutJobs } from "./lib/delivery/fanout-outbox.ts";
 import { getDbSQLite } from "../db/index.ts";
