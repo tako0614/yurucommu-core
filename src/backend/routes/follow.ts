@@ -32,6 +32,7 @@ import {
   requireActorAndBody,
 } from "./follow-helpers.ts";
 import { selectActorDisplayRows } from "../lib/actor-display-info.ts";
+import { prepareFollowAcceptanceStatements } from "../lib/follow-edge-mutations.ts";
 import { logger } from "../lib/logger.ts";
 
 const log = logger.child({ component: "follow" });
@@ -245,39 +246,14 @@ follow.post("/accept", async (c) => {
         requesterApId,
         pending.activityApId,
       );
-      const pendingExists = sql`EXISTS (SELECT 1 FROM ${follows} WHERE ${follows.followerApId} = ${requesterApId} AND ${follows.followingApId} = ${actor.ap_id} AND ${follows.status} = 'pending')`;
-      const stmts: D1Statement[] = [
-        db
-          .update(actors)
-          .set({ followerCount: sql`${actors.followerCount} + 1` })
-          .where(
-            and(eq(actors.apId, actor.ap_id), pendingExists),
-          ) as D1Statement,
-      ];
-      if (isLocal(requesterApId, baseUrl)) {
-        stmts.push(
-          db
-            .update(actors)
-            .set({ followingCount: sql`${actors.followingCount} + 1` })
-            .where(
-              and(eq(actors.apId, requesterApId), pendingExists),
-            ) as D1Statement,
-        );
-      }
-      stmts.push(
-        db
-          .update(follows)
-          .set({ status: "accepted", acceptedAt: new Date().toISOString() })
-          .where(
-            and(
-              eq(follows.followerApId, requesterApId),
-              eq(follows.followingApId, actor.ap_id),
-              eq(follows.status, "pending"),
-            ),
-          ) as D1Statement,
+      const stmts = prepareFollowAcceptanceStatements(
+        db,
+        requesterApId,
+        actor,
+        () => isLocal(requesterApId, baseUrl),
       );
       if (preparedResponse) stmts.push(...preparedResponse.statements);
-      await runBatch(db, stmts as [D1Statement, ...D1Statement[]]);
+      await runBatch(db, stmts);
       await preparedResponse?.publish();
     }
   } catch (e) {
@@ -375,39 +351,14 @@ follow.post("/accept/batch", async (c) => {
             pendingFollow.activityApId,
           )
         : null;
-      const pendingExists = sql`EXISTS (SELECT 1 FROM ${follows} WHERE ${follows.followerApId} = ${requesterApId} AND ${follows.followingApId} = ${actor.ap_id} AND ${follows.status} = 'pending')`;
-      const stmts: D1Statement[] = [
-        db
-          .update(actors)
-          .set({ followerCount: sql`${actors.followerCount} + 1` })
-          .where(
-            and(eq(actors.apId, actor.ap_id), pendingExists),
-          ) as D1Statement,
-      ];
-      if (requesterIsLocal) {
-        stmts.push(
-          db
-            .update(actors)
-            .set({ followingCount: sql`${actors.followingCount} + 1` })
-            .where(
-              and(eq(actors.apId, requesterApId), pendingExists),
-            ) as D1Statement,
-        );
-      }
-      stmts.push(
-        db
-          .update(follows)
-          .set({ status: "accepted", acceptedAt: new Date().toISOString() })
-          .where(
-            and(
-              eq(follows.followerApId, requesterApId),
-              eq(follows.followingApId, actor.ap_id),
-              eq(follows.status, "pending"),
-            ),
-          ) as D1Statement,
+      const stmts = prepareFollowAcceptanceStatements(
+        db,
+        requesterApId,
+        actor,
+        () => requesterIsLocal,
       );
       if (preparedResponse) stmts.push(...preparedResponse.statements);
-      await runBatch(db, stmts as [D1Statement, ...D1Statement[]]);
+      await runBatch(db, stmts);
       await preparedResponse?.publish();
 
       if (requesterIsLocal) {

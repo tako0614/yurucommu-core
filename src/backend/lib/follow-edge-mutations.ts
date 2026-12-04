@@ -110,6 +110,46 @@ export async function severFollowDirection(
 }
 
 /**
+ * Prepare acceptance of an exact pending edge. The counter guards run before
+ * the status flip in the caller's batch, so retries cannot count it twice.
+ */
+export function prepareFollowAcceptanceStatements(
+  db: Database,
+  requesterApId: string,
+  actor: { readonly ap_id: string },
+  requesterIsLocal: () => boolean,
+): [BatchStatement, ...BatchStatement[]] {
+  const pendingExists = sql`EXISTS (SELECT 1 FROM ${follows} WHERE ${follows.followerApId} = ${requesterApId} AND ${follows.followingApId} = ${actor.ap_id} AND ${follows.status} = 'pending')`;
+  const stmts: [BatchStatement, ...BatchStatement[]] = [
+    db
+      .update(actors)
+      .set({ followerCount: sql`${actors.followerCount} + 1` })
+      .where(and(eq(actors.apId, actor.ap_id), pendingExists)),
+  ];
+  if (requesterIsLocal()) {
+    stmts.push(
+      db
+        .update(actors)
+        .set({ followingCount: sql`${actors.followingCount} + 1` })
+        .where(and(eq(actors.apId, requesterApId), pendingExists)),
+    );
+  }
+  stmts.push(
+    db
+      .update(follows)
+      .set({ status: "accepted", acceptedAt: new Date().toISOString() })
+      .where(
+        and(
+          eq(follows.followerApId, requesterApId),
+          eq(follows.followingApId, actor.ap_id),
+          eq(follows.status, "pending"),
+        ),
+      ),
+  );
+  return stmts;
+}
+
+/**
  * Converge one logical follow direction to exactly one accepted retained row.
  *
  * Cosmetic remote-actor spellings can coexist in legacy data because the raw
