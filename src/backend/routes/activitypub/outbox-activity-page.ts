@@ -4,10 +4,8 @@ import { activities, objects, outboxRevocations } from "../../../db/index.ts";
 import { NO_AUDIENCE_PREDICATE } from "../../lib/community-visibility.ts";
 import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
 
-export interface Cursor {
-  createdAt: string;
-  id: string;
-}
+import { safeJsonParse } from "../../lib/ap-ids.ts";
+import { encodeCursor, type Cursor } from "./collection-cursor.ts";
 
 // ---------------------------------------------------------------------------
 // Outbox visibility gate
@@ -115,15 +113,6 @@ function publicOutboxGate() {
 }
 
 /**
- * Fetch a page of publicly-shareable outbox items plus the matching total,
- * LEFT-joining `activities` to `objects` so the visibility gate can be applied
- * to local objects while still admitting public `Announce`s of remote (absent)
- * objects. The returned rows expose only `rawJson` (the stored activity
- * envelope) plus the cursor key columns; non-public content never crosses this
- * boundary. The count query reuses the identical join + gate so `totalItems`
- * matches the items actually returned.
- */
-/**
  * Gate for a COMMUNITY's own outbox. A community authors only `Announce`s of
  * its members' posts; the personal `publicOutboxGate` deliberately excludes
  * community-addressed activities (so they don't leak from a USER's outbox), but
@@ -131,7 +120,7 @@ function publicOutboxGate() {
  * loadFederatedCommunity), so its Announces of public Notes belong in its own
  * outbox. Admit `Announce` whose locally-joined object is public/unlisted.
  */
-export function communityOutboxGate() {
+function communityOutboxGate() {
   return and(
     eq(activities.type, "Announce"),
     eq(objects.type, "Note"),
@@ -140,18 +129,38 @@ export function communityOutboxGate() {
   );
 }
 
+type OutboxRow = { rawJson: string; createdAt: string; apId: string };
+
+export function outboxPageNextCursor(
+  rows: OutboxRow[],
+  hasMore: boolean,
+): string | null {
+  const last = hasMore ? rows[rows.length - 1] : null;
+  return last
+    ? encodeCursor({ createdAt: last.createdAt, id: last.apId })
+    : null;
+}
+
+export function parseOrderedItems(rows: Array<{ rawJson: string }>): unknown[] {
+  return rows
+    .map((row) => safeJsonParse<unknown | null>(row.rawJson, null))
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+}
+
+/** Read the raw public activity page using the owner-specific gate. */
 export async function fetchPublicOutbox(args: {
   db: Database;
   actorApId: string;
   cursor: Cursor | null;
   limit: number;
-  gate?: ReturnType<typeof publicOutboxGate>;
+  kind: "actor" | "community";
 }): Promise<{
-  rows: Array<{ rawJson: string; createdAt: string; apId: string }>;
+  rows: OutboxRow[];
   total: number;
   hasMore: boolean;
 }> {
-  const { db, actorApId: ownerApId, cursor, limit } = args;
+  const { db, actorApId: ownerApId, cursor, limit, kind } = args;
+  const gate = kind === "community" ? communityOutboxGate() : undefined;
 
   const baseWhere = and(
     eq(activities.actorApId, ownerApId),
@@ -167,7 +176,7 @@ export async function fetchPublicOutbox(args: {
     // and limit; a missing or re-created target must not republish that history.
     sql`NOT EXISTS (SELECT 1 FROM ${outboxRevocations}
       WHERE ${outboxRevocations.activityApId} = ${activities.apId})`,
-    args.gate ?? publicOutboxGate(),
+    gate ?? publicOutboxGate(),
   );
 
   const cursorPredicate = cursor
