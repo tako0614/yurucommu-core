@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import { CallClient } from "./rtc-client.ts";
 import {
@@ -89,6 +89,93 @@ test("CallClient mints a bearer-authenticated ticket before opening its socket",
     globalThis.WebSocket = originalWebSocket;
   }
 });
+
+test.each([
+  ["actor ID", { actor_ap_id: 1, ticket: "fixture-ticket" }],
+  [
+    "ticket",
+    { actor_ap_id: "https://server.example/ap/users/owner", ticket: 1 },
+  ],
+])(
+  "CallClient rejects a non-string %s and cancels its retry on disconnect",
+  async (_field, body) => {
+    const originalFetch = globalThis.fetch;
+    const originalWebSocket = globalThis.WebSocket;
+    const requests: Request[] = [];
+    const sockets: string[] = [];
+    const errors: [string, string?][] = [];
+    const timers = new Map<number, number | undefined>();
+    let nextTimer = 0;
+
+    class FakeWebSocket {
+      constructor(url: string | URL) {
+        sockets.push(String(url));
+      }
+
+      close(): void {}
+    }
+
+    const scheduleTimer = (_callback: () => void, delay?: number) => {
+      const timer = ++nextTimer;
+      timers.set(timer, delay);
+      return timer;
+    };
+    const client = new CallClient({ maxBackoffMs: 100 });
+    let restoreSetTimer: (() => void) | undefined;
+    let restoreClearTimer: (() => void) | undefined;
+    try {
+      setYurucommuApiTransport({
+        credentials: "omit",
+        resolveUrl: (path) =>
+          new URL(path, "https://server.example/").toString(),
+        getAuthHeaders: () => ({}),
+      });
+      const setTimer = spyOn(globalThis, "setTimeout");
+      restoreSetTimer = () => setTimer.mockRestore();
+      setTimer.mockImplementation(
+        scheduleTimer as unknown as typeof setTimeout,
+      );
+      const clearTimer = spyOn(globalThis, "clearTimeout");
+      restoreClearTimer = () => clearTimer.mockRestore();
+      clearTimer.mockImplementation((timer) => {
+        timers.delete(Number(timer));
+      });
+      globalThis.fetch = (async (input, init) => {
+        requests.push(new Request(input, init));
+        return Response.json(body);
+      }) as typeof fetch;
+      globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+      client.on("error", (...args) => errors.push(args));
+
+      client.connect();
+      await Bun.sleep(0);
+
+      expect(requests.map(({ method, url }) => [method, url])).toEqual([
+        ["POST", "https://server.example/api/rtc/ticket"],
+      ]);
+      expect(sockets).toEqual([]);
+      expect(errors).toEqual([
+        ["socket_ticket_failed", "Error: bad ticket response"],
+      ]);
+
+      const retryTimers = [...timers].filter(([, delay]) => delay === 100);
+      expect(retryTimers).toHaveLength(1);
+      const [retryTimer] = retryTimers[0]!;
+      client.disconnect();
+      expect(timers.has(retryTimer)).toBe(false);
+    } finally {
+      try {
+        client.disconnect();
+      } finally {
+        clearYurucommuApiTransport();
+        globalThis.fetch = originalFetch;
+        globalThis.WebSocket = originalWebSocket;
+        restoreClearTimer?.();
+        restoreSetTimer?.();
+      }
+    }
+  },
+);
 
 test("CallClient preserves the initial invite and offer until the ticket socket opens", async () => {
   const originalFetch = globalThis.fetch;
