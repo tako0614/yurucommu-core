@@ -31,11 +31,11 @@ import { rateLimit, RateLimitConfigs } from "../../middleware/rate-limit.ts";
 import {
   buildAuthor,
   fetchActorCache,
-  fetchBatchVotes,
   type StoryAuthor,
   transformStoryData,
   validateOverlays,
 } from "./query-helpers.ts";
+import { fetchBatchVotes } from "../../lib/story-polls.ts";
 import {
   buildStoryResponse,
   selectStoryViewerRows,

@@ -2,11 +2,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import { likes, storyViews } from "../../../db/index.ts";
 import type { Actor } from "../../types.ts";
-import {
-  type StoryAuthor,
-  sumVotes,
-  transformStoryData,
-} from "./query-helpers.ts";
+import { type StoryAuthor, transformStoryData } from "./query-helpers.ts";
+import { sumVotes, type VoteResults } from "../../lib/story-polls.ts";
 
 export function selectStoryViewerRows(
   db: Database,
@@ -38,8 +35,6 @@ export function selectStoryViewerRows(
       : [],
   ] as const;
 }
-
-type VoteResults = Record<number, number>;
 
 export type StoryResponse = {
   ap_id: string;

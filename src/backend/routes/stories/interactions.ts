@@ -11,7 +11,6 @@ import {
   objects,
   storyShares,
   storyViews,
-  storyVotes,
 } from "../../../db/index.ts";
 import {
   activityApId,
@@ -23,10 +22,14 @@ import {
   buildAuthor,
   canViewerReadStory,
   findStory,
-  getVoteCounts,
   resolveStoryApId,
-  sumVotes,
 } from "./query-helpers.ts";
+import {
+  getVoteCounts,
+  selectOwnStoryVote,
+  sumVotes,
+  upsertStoryVote,
+} from "../../lib/story-polls.ts";
 import { loadActorInfoMap } from "../actors-helpers.ts";
 import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import { actorIsBlockedBy } from "../../lib/post-visibility.ts";
@@ -176,19 +179,7 @@ stories.post("/vote", async (c) => {
   // letting the DB resolve the conflict makes re-voting idempotent without a
   // pre-read. On conflict we keep the existing row's id and only update the
   // chosen option / timestamp.
-  await db
-    .insert(storyVotes)
-    .values({
-      id: generateId(),
-      storyApId: apId,
-      actorApId: actor.ap_id,
-      optionIndex: body.option_index,
-      createdAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [storyVotes.storyApId, storyVotes.actorApId],
-      set: { optionIndex: body.option_index, createdAt: now },
-    });
+  await upsertStoryVote(db, apId, actor, body, now);
 
   const votes = await getVoteCounts(db, apId);
   return c.json({
@@ -562,16 +553,7 @@ stories.get("/:id/votes", async (c) => {
 
   let user_vote: number | undefined;
   if (actor) {
-    const userVote = await db
-      .select({ optionIndex: storyVotes.optionIndex })
-      .from(storyVotes)
-      .where(
-        and(
-          eq(storyVotes.storyApId, apId),
-          eq(storyVotes.actorApId, actor.ap_id),
-        ),
-      )
-      .get();
+    const userVote = await selectOwnStoryVote(db, apId, actor);
     if (userVote) user_vote = userVote.optionIndex;
   }
 
