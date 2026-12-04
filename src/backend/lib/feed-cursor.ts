@@ -23,6 +23,8 @@ import type { AnyColumn } from "drizzle-orm";
 
 export const FEED_CURSOR_SEP = " ";
 
+type FeedCursorSeparator = typeof FEED_CURSOR_SEP | "\u0000";
+
 /**
  * Encode a row's `(sortKey, tiebreaker)` into an opaque `before` cursor string.
  * `sortKey` is the published/created timestamp; `tiebreaker` is the unique id
@@ -46,12 +48,27 @@ export function feedCursorWhere(
   before: string | undefined | null,
 ): SQL | undefined {
   if (!before) return undefined;
-  const sepIdx = before.indexOf(FEED_CURSOR_SEP);
-  if (sepIdx < 0) return lt(publishedCol, before);
-  const cPublished = before.slice(0, sepIdx);
-  const cApId = before.slice(sepIdx + FEED_CURSOR_SEP.length);
-  return or(
-    lt(publishedCol, cPublished),
-    and(eq(publishedCol, cPublished), lt(apIdCol, cApId)),
+  return feedCursorWhereFromColumns(
+    before,
+    FEED_CURSOR_SEP,
+    () => publishedCol,
+    () => apIdCol,
   );
+}
+
+/** Match the route's existing wire format and read only the columns it needs. */
+export function feedCursorWhereFromColumns(
+  before: string,
+  separator: FeedCursorSeparator,
+  readPublished: () => AnyColumn,
+  readApId: () => AnyColumn,
+): SQL {
+  const sepIdx = before.indexOf(separator);
+  if (sepIdx < 0) return lt(readPublished(), before);
+  const cPublished = before.slice(0, sepIdx);
+  const cApId = before.slice(sepIdx + separator.length);
+  return or(
+    lt(readPublished(), cPublished),
+    and(eq(readPublished(), cPublished), lt(readApId(), cApId)),
+  )!;
 }

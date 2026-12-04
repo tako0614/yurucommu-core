@@ -1,7 +1,7 @@
 // Timeline routes for Yurucommu backend
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { and, eq, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../../db/index.ts";
 import {
@@ -19,6 +19,7 @@ import {
   resolveAndFormatPosts,
   selectTimelineRows,
 } from "../lib/timeline-feed-page.ts";
+import { feedCursorWhereFromColumns } from "../lib/feed-cursor.ts";
 
 // Match every other feed's page cap. Clamping to 90 (not 100) leaves headroom
 // under D1's 100-bound-parameter ceiling for the `+1 eq` in the interaction
@@ -42,56 +43,25 @@ function paginateResults<T>(
   return { results: has_more ? rows.slice(0, limit) : rows, has_more };
 }
 
-// Feeds order by `published` desc, but `published` is not unique: several posts
-// can share the same millisecond. An exclusive cursor on `published` alone would
-// skip the rows on either side of the page boundary that share the cursor's
-// millisecond. To avoid that, the cursor is a composite of (published, apId) and
-// pagination uses a tuple predicate:
-//   published < c.published OR (published = c.published AND apId < c.apId)
-// `apId` is unique, so the (published desc, apId desc) ordering is total and the
-// boundary is unambiguous. The two parts are encoded into the opaque `before`
-// cursor string with a NUL separator (NUL cannot appear in an ISO timestamp or
-// an http(s) ap_id URL).
+// Timeline cursors use NUL so persisted published values containing a space
+// still round-trip through the exclusive descending tuple predicate.
 const CURSOR_SEP = "\u0000";
 
-type FeedCursor = { published: string; apId: string };
-
-// Decode a `before` cursor. For backward compatibility a legacy cursor that
-// carries only a `published` value (no separator) is still accepted: it falls
-// back to a published-only predicate, which is never wider than the composite
-// form (it can only skip same-ms rows on re-paginated legacy clients, never
-// leak extra rows).
-function decodeFeedCursor(before: string): FeedCursor | { published: string } {
-  const idx = before.indexOf(CURSOR_SEP);
-  if (idx === -1) return { published: before };
-  return {
-    published: before.slice(0, idx),
-    apId: before.slice(idx + 1),
-  };
+function timelineCursorWhere(before: string): SQL {
+  return feedCursorWhereFromColumns(
+    before,
+    CURSOR_SEP,
+    () => objects.published,
+    () => objects.apId,
+  );
 }
 
-// Encode the composite cursor for the last row of a page so the next request
-// resumes strictly after it.
 function encodeFeedCursor(row: {
   published: string | null;
   apId: string;
 }): string | null {
   if (row.published === null) return null;
   return `${row.published}${CURSOR_SEP}${row.apId}`;
-}
-
-// Build the exclusive tuple predicate for a decoded cursor. Always returns a
-// concrete predicate (its operands are defined), so the result is a non-null
-// `SQL` suitable for the feed `conditions` array.
-function feedCursorPredicate(cursor: FeedCursor | { published: string }): SQL {
-  if (!("apId" in cursor)) {
-    // Legacy published-only cursor.
-    return lt(objects.published, cursor.published);
-  }
-  return or(
-    lt(objects.published, cursor.published),
-    and(eq(objects.published, cursor.published), lt(objects.apId, cursor.apId)),
-  )!;
 }
 
 // Compute the `next_cursor` for a (possibly paginated) result page: the encoded
@@ -260,7 +230,7 @@ async function handleCommunityTimeline(
   if (excludeAuthors) {
     conditions.push(excludeAuthors);
   }
-  if (before) conditions.push(feedCursorPredicate(decodeFeedCursor(before)));
+  if (before) conditions.push(timelineCursorWhere(before));
 
   const memberFeed = and(
     eq(objects.audienceJson, "[]"),
@@ -338,7 +308,7 @@ timeline.get(
     if (excludeAuthors) {
       base.push(excludeAuthors);
     }
-    if (before) base.push(feedCursorPredicate(decodeFeedCursor(before)));
+    if (before) base.push(timelineCursorWhere(before));
 
     // The "source" predicate selects WHICH posts belong in this feed.
     let sourcePredicate;
@@ -487,7 +457,7 @@ timeline.get("/following", async (c) => {
   if (excludeAuthors) {
     conditions.push(excludeAuthors);
   }
-  if (before) conditions.push(feedCursorPredicate(decodeFeedCursor(before)));
+  if (before) conditions.push(timelineCursorWhere(before));
 
   const posts = await selectTimelineRows(db, conditions, limit, offset);
 
