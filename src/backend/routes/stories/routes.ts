@@ -8,10 +8,8 @@ import {
   actors,
   communityMembers,
   follows,
-  likes,
   objects,
   runBatch,
-  storyViews,
 } from "../../../db/index.ts";
 import {
   deleteObjectCascade,
@@ -35,10 +33,15 @@ import {
   fetchActorCache,
   fetchBatchVotes,
   type StoryAuthor,
-  sumVotes,
   transformStoryData,
   validateOverlays,
 } from "./query-helpers.ts";
+import {
+  buildStoryResponse,
+  selectStoryAuthorRows,
+  selectStoryViewerRows,
+  type StoryResponse,
+} from "./read-results.ts";
 import { cleanupExpiredStories } from "../../lib/story-retention.ts";
 import {
   enqueueFanoutToCommunity,
@@ -87,26 +90,6 @@ const storyWriteLimiter = rateLimit(RateLimitConfigs.storyWrite);
 stories.post("/", storyWriteLimiter);
 stories.post("/delete", storyWriteLimiter);
 
-type VoteResults = Record<number, number>;
-
-type StoryResponse = {
-  ap_id: string;
-  author: StoryAuthor;
-  attachment: ReturnType<typeof transformStoryData>["attachment"];
-  caption?: string;
-  displayDuration: string;
-  overlays?: ReturnType<typeof transformStoryData>["overlays"];
-  end_time: string;
-  published: string;
-  viewed: boolean;
-  like_count: number;
-  share_count: number;
-  liked: boolean;
-  votes?: VoteResults;
-  votes_total?: number;
-  user_vote?: number;
-};
-
 type StoryCreateBody = {
   attachment: {
     r2_key: string;
@@ -139,45 +122,6 @@ const MAX_STORY_CAPTION_LENGTH = 500;
 // allows ~32k and hides this). 90 active stories is ample for a single-user
 // feed page; a busy instance simply shows the 90 most recent.
 const MAX_STORY_FEED_ITEMS = 90;
-
-/** Build a StoryResponse from a story object row and pre-fetched data. */
-function buildStoryResponse(
-  s: {
-    apId: string;
-    attributedTo: string;
-    attachmentsJson: string;
-    endTime: string | null;
-    published: string;
-    likeCount: number;
-    shareCount: number | null;
-    viewedByUser?: boolean;
-    likedByUser?: boolean;
-  },
-  author: StoryAuthor,
-  allVotes: Record<string, VoteResults>,
-  userVotes: Record<string, number>,
-): StoryResponse {
-  const storyData = transformStoryData(s.attachmentsJson);
-  const storyVotesData = allVotes[s.apId] || {};
-
-  return {
-    ap_id: s.apId,
-    author,
-    attachment: storyData.attachment,
-    caption: storyData.caption,
-    displayDuration: storyData.displayDuration,
-    overlays: storyData.overlays,
-    end_time: s.endTime || "",
-    published: s.published,
-    viewed: s.viewedByUser ?? false,
-    like_count: s.likeCount,
-    share_count: s.shareCount || 0,
-    liked: s.likedByUser ?? false,
-    votes: storyVotesData,
-    votes_total: sumVotes(storyVotesData),
-    user_vote: userVotes[s.apId],
-  };
-}
 
 /** Resolve remote author info for stories missing a joined author relation. */
 async function resolveRemoteAuthors(
@@ -381,30 +325,9 @@ stories.get("/", async (c) => {
   // Batch fetch views and likes for the current user
   const storyApIds = storiesData.map((s) => s.apId);
 
-  const [viewedRows, likedRows] = await Promise.all([
-    storyApIds.length > 0
-      ? db
-          .select({ storyApId: storyViews.storyApId })
-          .from(storyViews)
-          .where(
-            and(
-              eq(storyViews.actorApId, actor.ap_id),
-              inArray(storyViews.storyApId, storyApIds),
-            ),
-          )
-      : [],
-    storyApIds.length > 0
-      ? db
-          .select({ objectApId: likes.objectApId })
-          .from(likes)
-          .where(
-            and(
-              eq(likes.actorApId, actor.ap_id),
-              inArray(likes.objectApId, storyApIds),
-            ),
-          )
-      : [],
-  ]);
+  const [viewedRows, likedRows] = await Promise.all(
+    selectStoryViewerRows(db, actor, storyApIds),
+  );
 
   const viewedSet = new Set(viewedRows.map((v) => v.storyApId));
   const likedSet = new Set(likedRows.map((l) => l.objectApId));
@@ -412,17 +335,7 @@ stories.get("/", async (c) => {
   // Batch fetch author info
   const authorApIds = [...new Set(storiesData.map((s) => s.attributedTo))];
   const [localAuthors, remoteAuthorCache] = await Promise.all([
-    authorApIds.length > 0
-      ? db
-          .select({
-            apId: actors.apId,
-            preferredUsername: actors.preferredUsername,
-            name: actors.name,
-            iconUrl: actors.iconUrl,
-          })
-          .from(actors)
-          .where(inArray(actors.apId, authorApIds))
-      : [],
+    authorApIds.length > 0 ? selectStoryAuthorRows(db, authorApIds) : [],
     Promise.resolve().then(async () => {
       // We'll resolve after we know which are remote
       return {} as Record<
@@ -581,30 +494,9 @@ stories.get("/:actorId", async (c) => {
   const storyApIds = userStories.map((s) => s.apId);
 
   // Batch fetch views and likes for current user
-  const [viewedRows, likedRows] = await Promise.all([
-    actor && storyApIds.length > 0
-      ? db
-          .select({ storyApId: storyViews.storyApId })
-          .from(storyViews)
-          .where(
-            and(
-              eq(storyViews.actorApId, actor.ap_id),
-              inArray(storyViews.storyApId, storyApIds),
-            ),
-          )
-      : [],
-    actor && storyApIds.length > 0
-      ? db
-          .select({ objectApId: likes.objectApId })
-          .from(likes)
-          .where(
-            and(
-              eq(likes.actorApId, actor.ap_id),
-              inArray(likes.objectApId, storyApIds),
-            ),
-          )
-      : [],
-  ]);
+  const [viewedRows, likedRows] = await Promise.all(
+    selectStoryViewerRows(db, actor, storyApIds),
+  );
 
   const viewedSet = new Set((viewedRows || []).map((v) => v.storyApId));
   const likedSet = new Set((likedRows || []).map((l) => l.objectApId));
@@ -612,17 +504,7 @@ stories.get("/:actorId", async (c) => {
   // Batch fetch author info
   const authorApIds = [...new Set(userStories.map((s) => s.attributedTo))];
   const localAuthors =
-    authorApIds.length > 0
-      ? await db
-          .select({
-            apId: actors.apId,
-            preferredUsername: actors.preferredUsername,
-            name: actors.name,
-            iconUrl: actors.iconUrl,
-          })
-          .from(actors)
-          .where(inArray(actors.apId, authorApIds))
-      : [];
+    authorApIds.length > 0 ? await selectStoryAuthorRows(db, authorApIds) : [];
 
   const authorLocalMap = new Map(localAuthors.map((a) => [a.apId, a]));
   const missingIds = authorApIds.filter((id) => !authorLocalMap.has(id));
