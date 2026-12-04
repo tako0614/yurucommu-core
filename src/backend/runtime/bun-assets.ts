@@ -13,9 +13,7 @@ declare const Bun: BunRuntime;
 /**
  * Static file server for Bun
  */
-// Extension -> MIME fallback for static assets, used when Bun.file.type is
-// empty. Mirrors the worker's getMimeType so the self-host (Bun) path serves
-// the same Content-Types as the Cloudflare ASSETS binding.
+// Known non-HTML extensions in this table also prevent SPA fallback for missing files.
 const ASSET_MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
