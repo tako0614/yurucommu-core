@@ -10,9 +10,11 @@ import { actors, blocks, objects } from "../../../db/index.ts";
 import { activityApId, generateId, objectApId } from "../../lib/ap-ids.ts";
 import { localDmInboxStatements } from "../dm/local-inbox-statements.ts";
 import {
-  MAX_DM_CONTENT_LENGTH,
+  dmWhereForActor,
+  recipientObjectIds,
   resolveConversationId,
-} from "../dm/query-helpers.ts";
+} from "../../lib/dm-conversation-queries.ts";
+import { MAX_DM_CONTENT_LENGTH } from "../dm/query-helpers.ts";
 import {
   errAuth,
   errNotFound,
@@ -22,11 +24,7 @@ import {
   toolLimit,
   type ToolResponse,
 } from "../takos-tools-response.ts";
-import {
-  dmWhereForActor,
-  getOtherParticipant,
-  recipientObjectIds,
-} from "../dm/conversations-helpers.ts";
+import { getOtherParticipant } from "../dm/conversations-helpers.ts";
 import type { Input, ToolContext } from "./types.ts";
 import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 

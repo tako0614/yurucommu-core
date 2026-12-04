@@ -10,7 +10,10 @@ import {
   dmReadStatus,
   objects,
 } from "../../../db/index.ts";
-import { resolveConversationId } from "./query-helpers.ts";
+import {
+  dmWhereForActor,
+  resolveConversationId,
+} from "../../lib/dm-conversation-queries.ts";
 import {
   peerArchivedSql,
   otherParticipantSql,
@@ -40,7 +43,6 @@ import {
 import {
   buildActorInfoMap,
   byTimeDesc,
-  dmWhereForActor,
   formatActorProfile,
   groupConversations,
   type HonoEnv,

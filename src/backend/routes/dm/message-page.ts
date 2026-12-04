@@ -7,7 +7,7 @@ import {
 } from "../../../db/index.ts";
 import { formatUsername, safeJsonParse } from "../../lib/ap-ids.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
-import { dmPairMembershipWhere } from "./conversations-helpers.ts";
+import { dmPairMembershipWhere } from "../../lib/dm-conversation-queries.ts";
 
 export type Attachment = {
   type?: string;

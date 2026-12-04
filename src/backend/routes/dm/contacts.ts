@@ -33,14 +33,16 @@ import {
   peerArchivedSql,
 } from "../../lib/talk-peer-archives.ts";
 import {
+  dmWhereForActor,
+  recipientObjectIds,
+} from "../../lib/dm-conversation-queries.ts";
+import {
   buildActorInfoMap,
   byTimeDesc,
-  dmWhereForActor,
   formatActorProfile,
   groupConversations,
   type HonoEnv,
   parseOtherApId,
-  recipientObjectIds,
   uniqueValues,
 } from "./conversations-helpers.ts";
 
