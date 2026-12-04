@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "../../db/schema.ts";
 
 import {
+  type CreateYurucommuBackendAppOptionsV1,
   createYurucommuBackendApp,
   YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
 } from "../index.ts";
@@ -45,7 +46,8 @@ async function harness() {
     APP_URL: "https://test.local",
     DB_INSTANCE: countingDb(db, counts),
   } as unknown as Env;
-  const app = createYurucommuBackendApp({
+  let sequence = 0;
+  const options: CreateYurucommuBackendAppOptionsV1 = {
     plugins: [
       {
         apiVersion: YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
@@ -58,7 +60,6 @@ async function harness() {
             c.redirect("/__probe/warm", 303),
           );
           app.options("/__probe/ok", () => new Response(null, { status: 204 }));
-          let sequence = 0;
           app.post("/__probe/record", async () => {
             const id = `local-recovery-${++sequence}`;
             await db.insert(deliveryFanouts).values({
@@ -72,7 +73,9 @@ async function harness() {
         },
       },
     ],
-  });
+  };
+  const createApp = () => createYurucommuBackendApp(options);
+  const app = createApp();
 
   const fetch = (path: string, init?: RequestInit) =>
     app.fetch(new Request(`https://test.local${path}`, init), env as never);
@@ -85,7 +88,7 @@ async function harness() {
   counts.update = 0;
   counts.delete = 0;
 
-  return { app, db, env, counts, fetch, client };
+  return { app, createApp, db, env, counts, fetch, client };
 }
 
 test("failed mutations do not sweep while an accepted mutation does", async () => {
@@ -187,8 +190,9 @@ test("distinct materialized databases retain independent accepted sweeps", async
   }
 });
 
-test("waitUntil coalescing reruns for an accepted durable row created in flight", async () => {
+test("apps sharing a database defer the same sweep and recover rows created in flight", async () => {
   const f = await harness();
+  const otherApp = f.createApp();
   const pending: Promise<unknown>[] = [];
   const gate = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
@@ -210,8 +214,8 @@ test("waitUntil coalescing reruns for an accepted durable row created in flight"
   };
   f.env.DELIVERY_QUEUE = queue as unknown as Env["DELIVERY_QUEUE"];
   f.env.DELIVERY_DLQ = queue as unknown as Env["DELIVERY_DLQ"];
-  const fetch = () =>
-    f.app.fetch(
+  const fetch = (app = f.app) =>
+    app.fetch(
       new Request("https://test.local/__probe/record", { method: "POST" }),
       f.env,
       {
@@ -224,7 +228,9 @@ test("waitUntil coalescing reruns for an accepted durable row created in flight"
     try {
       expect((await fetch()).status).toBe(204);
       await started.promise;
-      expect((await fetch()).status).toBe(204);
+      expect((await fetch(otherApp)).status).toBe(204);
+      expect(pending).toHaveLength(2);
+      expect(pending[1]).toBe(pending[0]);
     } finally {
       gate.resolve();
       await Promise.all(pending);
