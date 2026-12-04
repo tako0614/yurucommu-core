@@ -5,7 +5,6 @@
 import type { Env } from "../../types.ts";
 import { and, eq, sql } from "drizzle-orm";
 import {
-  actorCache,
   deliveryEndpointRecipients,
   deliveryQueue,
   type Database,

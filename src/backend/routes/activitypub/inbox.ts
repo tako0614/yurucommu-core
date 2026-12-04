@@ -3,12 +3,7 @@ import type { Context } from "hono";
 import type { Env, Variables } from "../../types.ts";
 import { eq } from "drizzle-orm";
 import { actorCache, actors, type Database } from "../../../db/index.ts";
-import {
-  activityApId,
-  actorApId,
-  communityApId,
-  isLocal,
-} from "../../lib/ap-ids.ts";
+import { actorApId, communityApId, isLocal } from "../../lib/ap-ids.ts";
 import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
 import { sha256Hex } from "../../lib/delivery/transformers.ts";
 import { getInstanceActor, loadFederatedCommunity } from "./query-helpers.ts";
