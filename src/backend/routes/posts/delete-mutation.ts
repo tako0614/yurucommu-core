@@ -11,6 +11,7 @@ import {
   purgeMediaBlobDeletionJobs,
 } from "../../lib/object-delete-cascade.ts";
 import type { Env } from "../../types.ts";
+import { recomputeObjectReplyCount } from "../../lib/object-reply-count.ts";
 import {
   prepareDeletedPostFederation,
   type DeletedPostFederationInput,
@@ -91,14 +92,7 @@ function buildPostDeletionBatch(
   statements.push(eager ? eager.delete : deleteObject());
   if (post.inReplyTo) {
     const parentId = post.inReplyTo;
-    statements.push(
-      db
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parentId})`,
-        })
-        .where(eq(objects.apId, parentId)) as D1Statement,
-    );
+    statements.push(recomputeObjectReplyCount(db, parentId) as D1Statement);
   }
   return statements;
 }

@@ -45,6 +45,7 @@ import {
   type InboundCommunityAdmission,
 } from "./inbound-community-scope.ts";
 import { validateInboundReplyTarget } from "./inbound-reply-target.ts";
+import { recomputeObjectReplyCount } from "../../../lib/object-reply-count.ts";
 
 export type NoteProjection = Pick<
   typeof objects.$inferSelect,
@@ -537,14 +538,7 @@ export async function commitNoteProjection(
     ),
   );
   for (const parent of parents)
-    statements.push(
-      guarded
-        .update(objects)
-        .set({
-          replyCount: sql`(SELECT COUNT(*) FROM ${objects} WHERE ${objects.inReplyTo} = ${parent})`,
-        })
-        .where(eq(objects.apId, parent)) as D1Statement,
-    );
+    statements.push(recomputeObjectReplyCount(guarded, parent) as D1Statement);
   const creator = before ? undefined : (creation?.activityId ?? null);
   statements.push(
     ...inboundNoteUpdateCommitStatements(guarded, window, creator),
