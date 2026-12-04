@@ -9,7 +9,7 @@ import {
   type Database,
 } from "../../db/index.ts";
 import { chunkForInClause } from "./chunk.ts";
-import { notificationEligibilityWhere } from "./notification-eligibility.ts";
+import { notificationUnreadWhere } from "./notification-eligibility.ts";
 
 // Keep the HTTP caps below D1's 100 binds per statement. Unarchive binds the
 // actor plus one parameter per ID, and explicit read also binds the read flag.
@@ -128,15 +128,7 @@ export async function markAllEligibleNotificationsRead(
     .from(inboxTable)
     .innerJoin(activities, eq(inboxTable.activityApId, activities.apId))
     .leftJoin(objects, eq(activities.objectApId, objects.apId))
-    .where(
-      and(
-        eq(inboxTable.actorApId, actorApId),
-        eq(inboxTable.read, 0),
-        ...notificationEligibilityWhere(db, actorApId, {
-          direct: "exclude",
-        }),
-      ),
-    );
+    .where(notificationUnreadWhere(db, () => actorApId));
 
   await db
     .update(inboxTable)

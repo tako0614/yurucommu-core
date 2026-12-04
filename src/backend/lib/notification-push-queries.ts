@@ -13,6 +13,7 @@ import { excludeModeratedActors } from "./feed-exclude.ts";
 import {
   NOTIFICATION_ACTIVITY_TYPES,
   notificationEligibilityWhere,
+  notificationUnreadCountQuery,
 } from "./notification-eligibility.ts";
 import { yurumeUnreadCounts } from "./unread-counts.ts";
 
@@ -103,18 +104,10 @@ async function unreadCountForProduct(
 
   // Reuse the SAME eligibility predicate as the notification list/badge. A
   // Yurume DM row must never inflate the Yurucommu app badge (direct: exclude).
-  const row = await db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(inbox)
-    .innerJoin(activities, eq(inbox.activityApId, activities.apId))
-    .leftJoin(objects, eq(activities.objectApId, objects.apId))
-    .where(
-      and(
-        eq(inbox.actorApId, actorApId),
-        eq(inbox.read, 0),
-        ...notificationEligibilityWhere(db, actorApId, { direct: "exclude" }),
-      ),
-    )
-    .get();
+  const row = await notificationUnreadCountQuery(
+    db,
+    () => actorApId,
+    () => sql<number>`COUNT(*)`,
+  ).get();
   return Number(row?.count ?? 0);
 }

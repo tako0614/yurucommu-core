@@ -154,23 +154,30 @@ export function notificationEligibilityWhere(
   return conditions;
 }
 
-/** Build the unread social count query for the badge and realtime snapshot. */
-export function notificationUnreadCountQuery(
+/** The unread social scope used by badge reads and the read-all subquery. */
+export function notificationUnreadWhere(
   db: Database,
   readActorApId: () => string,
 ) {
+  return and(
+    eq(inbox.actorApId, readActorApId()),
+    eq(inbox.read, 0),
+    ...notificationEligibilityWhere(db, readActorApId(), {
+      direct: "exclude",
+    }),
+  );
+}
+
+/** Build the unread social count query with the caller's existing decoder. */
+export function notificationUnreadCountQuery(
+  db: Database,
+  readActorApId: () => string,
+  readCount: () => SQL<number> = () => count(),
+) {
   return db
-    .select({ count: count() })
+    .select({ count: readCount() })
     .from(inbox)
     .innerJoin(activities, eq(inbox.activityApId, activities.apId))
     .leftJoin(objects, eq(activities.objectApId, objects.apId))
-    .where(
-      and(
-        eq(inbox.actorApId, readActorApId()),
-        eq(inbox.read, 0),
-        ...notificationEligibilityWhere(db, readActorApId(), {
-          direct: "exclude",
-        }),
-      ),
-    );
+    .where(notificationUnreadWhere(db, readActorApId));
 }
