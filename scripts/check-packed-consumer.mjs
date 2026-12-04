@@ -145,6 +145,7 @@ import {
   createCallDispatcherForCalls,
   createManagedRuntimeKeyValueStore,
   createManagedRuntimeObjectStorage,
+  createManagedRuntimeQueueProducer,
   RealtimeStreamActor,
   runYurucommuRetention,
   deliverCallSignalThroughActor,
@@ -173,8 +174,15 @@ for (const [name, root] of [
   }
 }
 const coreServer = publicModules.get("@takosjp/yurucommu-core/server");
-if (publicModules.get("@takosjp/yurucommu-core").default !== yurucommuCoreWorker) {
+const coreRootModule = publicModules.get("@takosjp/yurucommu-core");
+if (coreRootModule.default !== yurucommuCoreWorker) {
   throw new Error("packed root and server exports disagree");
+}
+if (
+  coreRootModule.createManagedRuntimeQueueProducer !==
+  createManagedRuntimeQueueProducer
+) {
+  throw new Error("packed root and server managed queue factories disagree");
 }
 if (
   publicModules.get("@takosjp/yurucommu-core/plugins").YURUCOMMU_BACKEND_PLUGIN_API_VERSION !==
@@ -215,6 +223,7 @@ for (const [name, value] of Object.entries({
   clearBrowserNotificationPush,
   createManagedRuntimeKeyValueStore,
   createManagedRuntimeObjectStorage,
+  createManagedRuntimeQueueProducer,
   runYurucommuRetention,
   RealtimeStreamActor,
   CallSignalingActor,
