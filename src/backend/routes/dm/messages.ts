@@ -17,8 +17,6 @@ import {
   actors,
   blocks,
   dmReadStatus,
-  inbox as inboxTable,
-  objectRecipients,
   objects,
   runBatch,
   type D1Statement,
@@ -60,6 +58,7 @@ import {
 } from "../../runtime/realtime-hub.ts";
 import { toApAttachments } from "../../lib/activitypub-helpers.ts";
 import { buildDmCreateActivity } from "./create-activity.ts";
+import { localDmInboxStatements } from "./local-inbox-statements.ts";
 import {
   fetchAndFormatMessages,
   type Attachment,
@@ -525,25 +524,11 @@ dm.post("/user/:encodedApId/messages", async (c) => {
   const batchOps: D1Batch = isRecipientLocal
     ? [
         noteStmt,
-        db
-          .insert(objectRecipients)
-          .values({ objectApId: apId, recipientApId: otherApId, type: "to" })
-          .onConflictDoNothing(),
-        db.insert(activities).values({
-          apId: deliveryActivityId,
-          type: "Create",
-          actorApId: actor.ap_id,
+        ...localDmInboxStatements(db, {
           objectApId: apId,
-          rawJson: JSON.stringify({
-            type: "Create",
-            actor: actor.ap_id,
-            object: apId,
-          }),
-          direction: "inbound",
-        }),
-        db.insert(inboxTable).values({
-          actorApId: otherApId,
           activityApId: deliveryActivityId,
+          actor,
+          recipient: { apId: otherApId },
         }),
       ]
     : [
