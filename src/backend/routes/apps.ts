@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { ASSET_RESPONSE_MIME_TYPES } from "../lib/asset-response-mime.ts";
 import type { Env, Variables } from "../types.ts";
 import { requireBearerAuth } from "../middleware/bearer-auth.ts";
 import { rateLimit, RateLimitConfigs } from "../middleware/rate-limit.ts";
@@ -8,23 +9,8 @@ type AppEnv = { Bindings: Env; Variables: Variables };
 const MAX_FILES = 1000;
 
 const MIME_TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
+  ...ASSET_RESPONSE_MIME_TYPES,
   ".mjs": "application/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-  ".eot": "application/vnd.ms-fontobject",
-  ".webp": "image/webp",
-  ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml",
   ".map": "application/json; charset=utf-8",
