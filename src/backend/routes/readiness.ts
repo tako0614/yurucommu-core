@@ -4,9 +4,9 @@ import { MOBILE_PUSH_REGISTRATION_PATH } from "../lib/mobile-contract.ts";
 import { NOTIFICATION_PUSHER_REGISTRATION_PATH } from "../lib/notification-pusher-contract.ts";
 import {
   getMobileOidcAudience,
-  getOidcClientCredentials,
   getOidcIssuerUrl,
 } from "../lib/oauth-providers.ts";
+import { collectMissingRuntimeBindings } from "../runtime/readiness-bindings.ts";
 import type { Env, Variables } from "../types.ts";
 
 export type {
@@ -39,83 +39,6 @@ const DEFAULT_DISCOVERY_OPTIONS = {
     "notification.pushers.v1",
   ],
 } satisfies Required<YurucommuBackendDiscoveryOptionsV1>;
-
-// Hard runtime preconditions: without these the worker cannot serve a request
-// correctly, so /readyz must 503 when any is missing. A correctly-provisioned
-// fresh install (Capsule supplies APP_URL + ENCRYPTION_KEY + an auth method,
-// platform supplies DB + KV) satisfies all of these and is therefore ready.
-function collectMissingRequiredBindings(env: Env): string[] {
-  const missing: string[] = [];
-  const hasValue = (value: string | undefined): boolean => !!value?.trim();
-  if (!env.DB_INSTANCE) missing.push("DB");
-  if (!env.KV) missing.push("KV");
-  if (!hasValue(env.APP_URL)) missing.push("APP_URL");
-  if (!hasValue(env.ENCRYPTION_KEY)) missing.push("ENCRYPTION_KEY");
-  const hasPassword = hasValue(env.AUTH_PASSWORD_HASH);
-  const hasGoogle =
-    hasValue(env.GOOGLE_CLIENT_ID) && hasValue(env.GOOGLE_CLIENT_SECRET);
-  const hasX = hasValue(env.X_CLIENT_ID) && hasValue(env.X_CLIENT_SECRET);
-  const oidcCredentials = getOidcClientCredentials(env);
-  // The client SECRET is optional — Takosumi materializes a PUBLIC (PKCE-only,
-  // no-secret) OIDC client for auto-provisioned Capsules. issuer + client_id is
-  // a usable auth method (mirrors getAuthConfig's provider gate).
-  const hasAccountsOidc =
-    hasValue(getOidcIssuerUrl(env) ?? undefined) &&
-    hasValue(oidcCredentials.clientId);
-  if (!hasPassword && !hasGoogle && !hasX && !hasAccountsOidc) {
-    missing.push("AUTH_METHOD");
-  }
-  return missing;
-}
-
-// Optional capabilities the worker can run WITHOUT and still be "ready":
-//   - MEDIA: media storage; uploads are unavailable but the rest of the app
-//     (timeline, posts, federation reads) serves normally. MEDIA is optional in
-//     the Env type and may be replaced by a STORAGE-backed asset path.
-//   - DELIVERY_QUEUE / DELIVERY_DLQ: outbound federation delivery. When unbound,
-//     enqueued activities are buffered/persisted and re-fire once the bindings
-//     appear (see lib/delivery/queue.ts); local dev only attaches them behind
-//     YURUCOMMU_ENABLE_LOCAL_DELIVERY_QUEUE. Treating these as hard-required
-//     would 503 a perfectly serviceable install, so they are reported as
-//     degraded info on /healthz but do not fail /readyz.
-function collectMissingOptionalBindings(env: Env): string[] {
-  const missing: string[] = [];
-  if (!env.MEDIA) missing.push("MEDIA");
-  if (!env.DELIVERY_QUEUE) missing.push("DELIVERY_QUEUE");
-  if (!env.DELIVERY_DLQ) missing.push("DELIVERY_DLQ");
-  return missing;
-}
-
-// Full binding report in the original declaration order (DB, MEDIA, KV,
-// DELIVERY_QUEUE, DELIVERY_DLQ, APP_URL, ENCRYPTION_KEY, AUTH_METHOD). Used by
-// /healthz and surfaced in /readyz's missingBindings for visibility; /readyz's
-// status/code is driven by the required subset only (see collectMissingRequiredBindings).
-function collectMissingRuntimeBindings(env: Env): string[] {
-  const missing: string[] = [];
-  const hasValue = (value: string | undefined): boolean => !!value?.trim();
-  if (!env.DB_INSTANCE) missing.push("DB");
-  if (!env.MEDIA) missing.push("MEDIA");
-  if (!env.KV) missing.push("KV");
-  if (!env.DELIVERY_QUEUE) missing.push("DELIVERY_QUEUE");
-  if (!env.DELIVERY_DLQ) missing.push("DELIVERY_DLQ");
-  if (!hasValue(env.APP_URL)) missing.push("APP_URL");
-  if (!hasValue(env.ENCRYPTION_KEY)) missing.push("ENCRYPTION_KEY");
-  const hasPassword = hasValue(env.AUTH_PASSWORD_HASH);
-  const hasGoogle =
-    hasValue(env.GOOGLE_CLIENT_ID) && hasValue(env.GOOGLE_CLIENT_SECRET);
-  const hasX = hasValue(env.X_CLIENT_ID) && hasValue(env.X_CLIENT_SECRET);
-  const oidcCredentials = getOidcClientCredentials(env);
-  // The client SECRET is optional — Takosumi materializes a PUBLIC (PKCE-only,
-  // no-secret) OIDC client for auto-provisioned Capsules. issuer + client_id is
-  // a usable auth method (mirrors getAuthConfig's provider gate).
-  const hasAccountsOidc =
-    hasValue(getOidcIssuerUrl(env) ?? undefined) &&
-    hasValue(oidcCredentials.clientId);
-  if (!hasPassword && !hasGoogle && !hasX && !hasAccountsOidc) {
-    missing.push("AUTH_METHOD");
-  }
-  return missing;
-}
 
 function buildSocialServerDiscovery(
   appUrl: string,
@@ -181,7 +104,7 @@ export function mountReadinessRoutes(
     // /healthz reports the full picture (required + optional capabilities) so
     // operators can see degraded-but-serving states. The 503 gate stays opt-in
     // via YURUCOMMU_STRICT_READINESS for a hard all-or-nothing health check.
-    const missing = collectMissingRuntimeBindings(c.env);
+    const missing = collectMissingRuntimeBindings(c.env, "all");
     const strict = isStrictReadinessEnabled(c.env);
     return c.json(
       {
@@ -203,8 +126,8 @@ export function mountReadinessRoutes(
     // before media storage / federation delivery queues are bound. The status
     // and HTTP code are therefore driven solely by the required set, while
     // missingBindings still surfaces every gap.
-    const missingRequired = collectMissingRequiredBindings(c.env);
-    const missing = collectMissingRuntimeBindings(c.env);
+    const missingRequired = collectMissingRuntimeBindings(c.env, "required");
+    const missing = collectMissingRuntimeBindings(c.env, "all");
     return c.json(
       {
         status: missingRequired.length === 0 ? "ok" : "misconfigured",
