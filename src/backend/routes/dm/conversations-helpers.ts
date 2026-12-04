@@ -37,6 +37,24 @@ export function recipientObjectIds(db: Database, recipientApId: string) {
     );
 }
 
+/** Match either sender/recipient direction through indexed `to` membership. */
+export function dmPairMembershipWhere(
+  db: Database,
+  actorApId: string,
+  otherApId: string,
+) {
+  return or(
+    and(
+      eq(objects.attributedTo, actorApId),
+      inArray(objects.apId, recipientObjectIds(db, otherApId)),
+    ),
+    and(
+      eq(objects.attributedTo, otherApId),
+      inArray(objects.apId, recipientObjectIds(db, actorApId)),
+    ),
+  );
+}
+
 export type HonoEnv = { Bindings: Env; Variables: Variables };
 
 export {

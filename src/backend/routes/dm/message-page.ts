@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   actorCache,
   actors,
@@ -7,7 +7,7 @@ import {
 } from "../../../db/index.ts";
 import { formatUsername, safeJsonParse } from "../../lib/ap-ids.ts";
 import { feedCursorWhere } from "../../lib/feed-cursor.ts";
-import { recipientObjectIds } from "./conversations-helpers.ts";
+import { dmPairMembershipWhere } from "./conversations-helpers.ts";
 
 export type Attachment = {
   type?: string;
@@ -71,16 +71,7 @@ async function fetchAuthorizedMessages(
     eq(objects.visibility, "direct"),
     eq(objects.type, "Note"),
     eq(objects.conversation, conversationId),
-    or(
-      and(
-        eq(objects.attributedTo, actorApId),
-        inArray(objects.apId, recipientObjectIds(db, otherApId)),
-      ),
-      and(
-        eq(objects.attributedTo, otherApId),
-        inArray(objects.apId, recipientObjectIds(db, actorApId)),
-      ),
-    ),
+    dmPairMembershipWhere(db, actorApId, otherApId),
   );
 
   // Composite (published, apId) cursor so two messages sharing a published
