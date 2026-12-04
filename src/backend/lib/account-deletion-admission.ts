@@ -1,8 +1,9 @@
-import { eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Context } from "hono";
 import {
   actors,
   actorWriteAssertions,
+  notDeleted,
   type Database,
   type D1Statement,
 } from "../../db/index.ts";
@@ -48,6 +49,21 @@ export function actorNotReservedSql(apId: string) {
         SELECT owner_actor_ap_id FROM actors WHERE ap_id = ${apId}
       )
   )`;
+}
+
+export function actorIdentityMatches(
+  apId: string,
+  expected: { publicKeyPem: string; takosUserId: string | null },
+) {
+  return and(
+    eq(actors.apId, apId),
+    eq(actors.publicKeyPem, expected.publicKeyPem),
+    expected.takosUserId === null
+      ? isNull(actors.takosUserId)
+      : eq(actors.takosUserId, expected.takosUserId),
+    notDeleted(actors),
+    actorNotReservedSql(apId),
+  );
 }
 
 export async function assertActorNotReserved(db: Database, apId: string) {

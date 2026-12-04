@@ -18,8 +18,8 @@ import {
   createActor,
   createActorFromOAuth,
   findOrCreateOAuthActor,
-  rotateSession,
 } from "../../routes/auth-helpers.ts";
+import { rotateSession } from "../../routes/auth-session.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const APP_URL = "https://yuru.test";
