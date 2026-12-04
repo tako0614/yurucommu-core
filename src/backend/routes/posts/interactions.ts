@@ -14,10 +14,8 @@ import {
   actors,
   announces,
   bookmarks,
-  follows,
   inbox as inboxTable,
   likes,
-  objectRecipients,
   objects,
 } from "../../../db/index.ts";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
@@ -42,6 +40,8 @@ import {
   actorIsBlockedBy,
   canViewerReadObjectFull,
   passesPostVisibilitySync,
+  selectAcceptedFollowingRows,
+  selectProjectedRecipientRows,
 } from "../../lib/post-visibility.ts";
 import { logger } from "../../lib/logger.ts";
 import { excludeModeratedActors } from "../../lib/feed-exclude.ts";
@@ -616,16 +616,11 @@ posts.get("/bookmarks", async (c) => {
     followerGateAuthors.length > 0
       ? new Set(
           (
-            await db
-              .select({ followingApId: follows.followingApId })
-              .from(follows)
-              .where(
-                and(
-                  eq(follows.followerApId, actor.ap_id),
-                  inArray(follows.followingApId, followerGateAuthors),
-                  eq(follows.status, "accepted"),
-                ),
-              )
+            await selectAcceptedFollowingRows(
+              db,
+              () => actor.ap_id,
+              () => followerGateAuthors,
+            )
           ).map((r) => r.followingApId),
         )
       : new Set<string>();
@@ -645,16 +640,11 @@ posts.get("/bookmarks", async (c) => {
     projectedCandidateIds.length > 0
       ? new Set(
           (
-            await db
-              .select({ objectApId: objectRecipients.objectApId })
-              .from(objectRecipients)
-              .where(
-                and(
-                  eq(objectRecipients.recipientApId, actor.ap_id),
-                  eq(objectRecipients.type, "to"),
-                  inArray(objectRecipients.objectApId, projectedCandidateIds),
-                ),
-              )
+            await selectProjectedRecipientRows(
+              db,
+              () => actor.ap_id,
+              () => projectedCandidateIds,
+            )
           ).map((row) => row.objectApId),
         )
       : new Set<string>();

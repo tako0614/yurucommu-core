@@ -1,14 +1,8 @@
 import { Hono } from "hono";
 import { mediaReferenceError } from "../../lib/errors.ts";
-import {
-  follows,
-  objectRecipients,
-  objects,
-  runBatch,
-  type D1Statement,
-} from "../../../db/index.ts";
+import { objects, runBatch, type D1Statement } from "../../../db/index.ts";
 import type { Database } from "../../../db/index.ts";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Actor, Env, Variables } from "../../types.ts";
 import {
   activityApId,
@@ -53,6 +47,8 @@ import {
   actorIsBlockedBy,
   canViewerReadObjectFull,
   passesPostVisibilitySync,
+  selectAcceptedFollowingRows,
+  selectProjectedRecipientRows,
   type ReadGateObject,
 } from "../../lib/post-visibility.ts";
 import { logger } from "../../lib/logger.ts";
@@ -96,16 +92,11 @@ async function filterVisibleReplies<T extends ReplyVisibilityRow>(
 
   let acceptedFollowing = new Set<string>();
   if (viewerApId && followerGateAuthors.size > 0) {
-    const rows = await db
-      .select({ followingApId: follows.followingApId })
-      .from(follows)
-      .where(
-        and(
-          eq(follows.followerApId, viewerApId),
-          inArray(follows.followingApId, [...followerGateAuthors]),
-          eq(follows.status, "accepted"),
-        ),
-      );
+    const rows = await selectAcceptedFollowingRows(
+      db,
+      () => viewerApId,
+      () => [...followerGateAuthors],
+    );
     acceptedFollowing = new Set(rows.map((r) => r.followingApId));
   }
 
@@ -113,19 +104,11 @@ async function filterVisibleReplies<T extends ReplyVisibilityRow>(
     viewerApId && replies.length > 0
       ? new Set(
           (
-            await db
-              .select({ objectApId: objectRecipients.objectApId })
-              .from(objectRecipients)
-              .where(
-                and(
-                  eq(objectRecipients.recipientApId, viewerApId),
-                  eq(objectRecipients.type, "to"),
-                  inArray(
-                    objectRecipients.objectApId,
-                    replies.map((reply) => reply.apId),
-                  ),
-                ),
-              )
+            await selectProjectedRecipientRows(
+              db,
+              () => viewerApId,
+              () => replies.map((reply) => reply.apId),
+            )
           ).map((row) => row.objectApId),
         )
       : new Set<string>();
