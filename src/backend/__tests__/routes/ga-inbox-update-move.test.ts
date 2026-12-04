@@ -17,7 +17,7 @@ import type {
   ActivityContext,
 } from "../../routes/activitypub/inbox-types.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
-import { resolveActorApId } from "../../routes/actors-helpers.ts";
+import { resolveActorApId } from "../../lib/actor-profile-queries.ts";
 import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 
 const APP_URL = "https://yuru.test";

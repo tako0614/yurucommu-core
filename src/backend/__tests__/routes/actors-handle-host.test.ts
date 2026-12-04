@@ -5,7 +5,7 @@ import { isSameActivityPubActor } from "../../lib/activitypub-actor-identity.ts"
 import { blockActor } from "../../lib/blocklist.ts";
 import { actors, actorCache } from "../../../db/index.ts";
 import { admitSessionRequest } from "../../lib/account-deletion-admission.ts";
-import { resolveActorApId } from "../../routes/actors-helpers.ts";
+import { resolveActorApId } from "../../lib/actor-profile-queries.ts";
 import actorsRoute from "../../routes/actors.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
