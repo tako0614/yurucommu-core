@@ -14,7 +14,8 @@
  * Used by local deletes, remote Delete, moderation purge and account teardown.
  */
 
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql, type SQL } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { D1Statement, Database } from "../../db/index.ts";
 import type { ObjectStore } from "../runtime/types.ts";
 import {
@@ -308,6 +309,23 @@ export async function reapReplacedMediaUrl(
   }
 }
 
+function objectChildDeleteStatements(
+  db: Database,
+  matchesObject: (column: AnySQLiteColumn<{ data: string }>) => SQL,
+): [D1Statement, ...D1Statement[]] {
+  return [
+    db.delete(likes).where(matchesObject(likes.objectApId)),
+    db.delete(announces).where(matchesObject(announces.objectApId)),
+    db.delete(bookmarks).where(matchesObject(bookmarks.objectApId)),
+    db
+      .delete(objectRecipients)
+      .where(matchesObject(objectRecipients.objectApId)),
+    db.delete(storyViews).where(matchesObject(storyViews.storyApId)),
+    db.delete(storyVotes).where(matchesObject(storyVotes.storyApId)),
+    db.delete(storyShares).where(matchesObject(storyShares.storyApId)),
+  ];
+}
+
 /**
  * Delete all child rows that reference `objectApId` (the object's `ap_id`).
  *
@@ -381,25 +399,7 @@ export async function prepareObjectDeleteCascade(
     mediaKeys: [...new Set(mediaPlan.mediaKeys)],
     statements: [
       ...mediaDeletionJobStatements,
-      db.delete(likes).where(eq(likes.objectApId, objectApId)) as D1Statement,
-      db
-        .delete(announces)
-        .where(eq(announces.objectApId, objectApId)) as D1Statement,
-      db
-        .delete(bookmarks)
-        .where(eq(bookmarks.objectApId, objectApId)) as D1Statement,
-      db
-        .delete(objectRecipients)
-        .where(eq(objectRecipients.objectApId, objectApId)) as D1Statement,
-      db
-        .delete(storyViews)
-        .where(eq(storyViews.storyApId, objectApId)) as D1Statement,
-      db
-        .delete(storyVotes)
-        .where(eq(storyVotes.storyApId, objectApId)) as D1Statement,
-      db
-        .delete(storyShares)
-        .where(eq(storyShares.storyApId, objectApId)) as D1Statement,
+      ...objectChildDeleteStatements(db, (column) => eq(column, objectApId)),
       ...activityProjectionDeleteStatements(
         db,
         eq(activities.objectApId, objectApId),
@@ -510,15 +510,7 @@ export async function prepareObjectsDeleteCascade(
     // themselves; callers may need history/Undo, and the new outbound Delete
     // Activity is created only after this cascade so it remains unaffected.
     batches.push([
-      db.delete(likes).where(inArray(likes.objectApId, chunk)),
-      db.delete(announces).where(inArray(announces.objectApId, chunk)),
-      db.delete(bookmarks).where(inArray(bookmarks.objectApId, chunk)),
-      db
-        .delete(objectRecipients)
-        .where(inArray(objectRecipients.objectApId, chunk)),
-      db.delete(storyViews).where(inArray(storyViews.storyApId, chunk)),
-      db.delete(storyVotes).where(inArray(storyVotes.storyApId, chunk)),
-      db.delete(storyShares).where(inArray(storyShares.storyApId, chunk)),
+      ...objectChildDeleteStatements(db, (column) => inArray(column, chunk)),
       ...activityProjectionDeleteStatements(
         db,
         inArray(activities.objectApId, chunk),
