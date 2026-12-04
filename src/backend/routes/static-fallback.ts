@@ -1,31 +1,13 @@
 import type { R2Bucket } from "@cloudflare/workers-types";
 import type { Handler } from "hono";
+import { ASSET_RESPONSE_MIME_TYPES } from "../lib/asset-response-mime.ts";
 import { isBackendPath } from "../lib/backend-paths.ts";
 import type { Logger } from "../lib/logger.ts";
 import type { Env, Variables } from "../types.ts";
 
-const MIME_TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-  ".eot": "application/vnd.ms-fontobject",
-  ".webp": "image/webp",
-  ".wasm": "application/wasm",
-};
-
 function getMimeType(path: string): string {
   const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
-  return MIME_TYPES[ext] || "application/octet-stream";
+  return ASSET_RESPONSE_MIME_TYPES[ext] || "application/octet-stream";
 }
 
 export function createStaticFallback(
