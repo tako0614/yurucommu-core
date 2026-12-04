@@ -68,6 +68,10 @@ import { reapReplacedMediaUrl } from "../lib/object-delete-cascade.ts";
 import { safeUrlJoin } from "../lib/activitypub-helpers.ts";
 import { isActorBlockedStrict } from "../lib/blocklist.ts";
 import { encodeFeedCursor, feedCursorWhere } from "../lib/feed-cursor.ts";
+import {
+  formatPostFeedFields,
+  postFeedColumns,
+} from "../lib/post-feed-fields.ts";
 import { logger } from "../lib/logger.ts";
 import { exportActorArchive } from "./actor-export.ts";
 import { isAccountDeletionWriteConflict } from "../lib/errors.ts";
@@ -293,26 +297,9 @@ actorsRoute.get("/:identifier/posts", async (c) => {
   );
   if (profileCursor) conditions.push(profileCursor);
 
-  // Project only the columns the response below reads — the profile feed must
-  // not load the large `raw_json` blob (and other unused columns), mirroring the
-  // timeline's POST_FEED_COLUMNS optimization which this path had missed.
+  // Load only the post card fields used by the profile feed.
   const posts = await db
-    .select({
-      apId: objects.apId,
-      type: objects.type,
-      attributedTo: objects.attributedTo,
-      content: objects.content,
-      summary: objects.summary,
-      attachmentsJson: objects.attachmentsJson,
-      inReplyTo: objects.inReplyTo,
-      visibility: objects.visibility,
-      communityApId: objects.communityApId,
-      likeCount: objects.likeCount,
-      replyCount: objects.replyCount,
-      announceCount: objects.announceCount,
-      published: objects.published,
-      updated: objects.updated,
-    })
+    .select(postFeedColumns())
     .from(objects)
     .where(and(...conditions))
     .orderBy(desc(objects.published), desc(objects.apId))
@@ -346,17 +333,7 @@ actorsRoute.get("/:identifier/posts", async (c) => {
         name: author?.name || null,
         icon_url: author?.iconUrl || null,
       },
-      content: p.content,
-      summary: p.summary,
-      attachments: safeJsonParse(p.attachmentsJson, []),
-      in_reply_to: p.inReplyTo,
-      visibility: p.visibility,
-      community_ap_id: p.communityApId,
-      like_count: p.likeCount,
-      reply_count: p.replyCount,
-      announce_count: p.announceCount,
-      published: p.published,
-      edited_at: p.updated && p.updated !== p.published ? p.updated : null,
+      ...formatPostFeedFields(p),
       liked: interactions.likedIds.has(p.apId),
       bookmarked: interactions.bookmarkedIds.has(p.apId),
       reposted: interactions.repostedIds.has(p.apId),
