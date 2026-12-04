@@ -6,15 +6,9 @@
  */
 
 import { and, desc, eq, inArray, or } from "drizzle-orm";
-import {
-  activities,
-  actors,
-  blocks,
-  inbox,
-  objectRecipients,
-  objects,
-} from "../../../db/index.ts";
+import { actors, blocks, objects } from "../../../db/index.ts";
 import { activityApId, generateId, objectApId } from "../../lib/ap-ids.ts";
+import { localDmInboxStatements } from "../dm/local-inbox-statements.ts";
 import {
   MAX_DM_CONTENT_LENGTH,
   resolveConversationId,
@@ -122,25 +116,11 @@ export async function handleSendDm(
       published: now,
       isLocal: 1,
     }),
-    db
-      .insert(objectRecipients)
-      .values({ objectApId: apId, recipientApId: target.apId, type: "to" })
-      .onConflictDoNothing(),
-    db.insert(activities).values({
-      apId: actId,
-      type: "Create",
-      actorApId: actor.ap_id,
+    ...localDmInboxStatements(db, {
       objectApId: apId,
-      rawJson: JSON.stringify({
-        type: "Create",
-        actor: actor.ap_id,
-        object: apId,
-      }),
-      direction: "inbound",
-    }),
-    db.insert(inbox).values({
-      actorApId: target.apId,
       activityApId: actId,
+      actor,
+      recipient: target,
     }),
   ]);
 
