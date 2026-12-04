@@ -48,6 +48,7 @@
     "packages/api/src/lib/fetch-with-timeout.ts",
     "packages/api/src/lib/realtime-client.ts",
     "packages/api/src/lib/rtc-client.ts",
+    "packages/api/src/lib/rtc-signaling-socket.ts",
     "packages/api/src/lib/transport.ts",
     "packages/api/src/social-server.ts",
     "packages/api/src/types/actor-handle.ts",
