@@ -17,6 +17,10 @@ import type { Env, Variables } from "../types.ts";
 import { logger } from "../lib/logger.ts";
 import { ifNoneMatchIsFresh } from "../lib/conditional-request.ts";
 import { bytesToHex } from "../lib/hex.ts";
+import {
+  createMemoryResponseCacheRegistry,
+  MemoryResponseCache,
+} from "../runtime/memory-response-cache.ts";
 
 const log = logger.child({ component: "middleware.cache" });
 
@@ -75,85 +79,7 @@ export const CacheTags = {
   WEBFINGER: "webfinger",
 } as const;
 
-// ============================================================================
-// In-Memory LRU Cache (for non-Cloudflare runtimes)
-// ============================================================================
-
-interface CacheEntry {
-  body: string;
-  headers: Record<string, string>;
-  status: number;
-  expiresAt: number;
-  etag: string;
-  lastModified: string;
-  tag?: string;
-}
-
-class LRUCache {
-  private cache: Map<string, CacheEntry> = new Map();
-  private maxSize: number;
-
-  constructor(maxSize: number = 1000) {
-    this.maxSize = maxSize;
-  }
-
-  get(key: string): CacheEntry | undefined {
-    const entry = this.cache.get(key);
-    if (!entry) return undefined;
-
-    if (Date.now() > entry.expiresAt) {
-      this.cache.delete(key);
-      return undefined;
-    }
-
-    // Move to end (most recently used)
-    this.cache.delete(key);
-    this.cache.set(key, entry);
-
-    return entry;
-  }
-
-  set(key: string, entry: CacheEntry): void {
-    while (this.cache.size >= this.maxSize) {
-      const firstKey = this.cache.keys().next().value;
-      if (firstKey) {
-        this.cache.delete(firstKey);
-      }
-    }
-
-    this.cache.set(key, entry);
-  }
-
-  cleanup(): void {
-    const now = Date.now();
-    for (const [key, entry] of this.cache) {
-      if (now > entry.expiresAt) {
-        this.cache.delete(key);
-      }
-    }
-  }
-}
-
-interface MemoryCacheState {
-  cache: LRUCache;
-  lastCleanup: number;
-}
-
-const memoryCaches = new WeakMap<object, MemoryCacheState>();
-
-const CLEANUP_INTERVAL = 5 * 60 * 1000;
-
-function createMemoryCacheState(): MemoryCacheState {
-  return { cache: new LRUCache(1000), lastCleanup: Date.now() };
-}
-
-function memoryCacheStateFor(namespace: object): MemoryCacheState {
-  const existing = memoryCaches.get(namespace);
-  if (existing) return existing;
-  const state = createMemoryCacheState();
-  memoryCaches.set(namespace, state);
-  return state;
-}
+const memoryResponseCacheForNamespace = createMemoryResponseCacheRegistry();
 
 function isObjectNamespace(value: unknown): value is object {
   return (
@@ -161,18 +87,18 @@ function isObjectNamespace(value: unknown): value is object {
   );
 }
 
-function resolveMemoryCacheState(
+function resolveMemoryCache(
   c: HonoContext,
-  fallback: MemoryCacheState,
-): MemoryCacheState {
+  fallback: MemoryResponseCache,
+): MemoryResponseCache {
   const appNamespace = c.get("cacheNamespace");
   if (isObjectNamespace(appNamespace)) {
-    return memoryCacheStateFor(appNamespace);
+    return memoryResponseCacheForNamespace(appNamespace);
   }
 
   const database = c.env?.DB_INSTANCE;
   if (isObjectNamespace(database)) {
-    return memoryCacheStateFor(database);
+    return memoryResponseCacheForNamespace(database);
   }
 
   // Standalone `withCache` middleware without a materialized app or database
@@ -180,14 +106,6 @@ function resolveMemoryCacheState(
   // ordinary local middleware HIT behavior without introducing a process-wide
   // authority-less cache namespace.
   return fallback;
-}
-
-function maybeCleanup(state: MemoryCacheState): void {
-  const now = Date.now();
-  if (now - state.lastCleanup >= CLEANUP_INTERVAL) {
-    state.lastCleanup = now;
-    state.cache.cleanup();
-  }
 }
 
 // ============================================================================
@@ -336,7 +254,7 @@ function isCloudflareWorkers(): boolean {
  * }), handler);
  */
 export function withCache(config: CacheConfig): HonoMiddleware {
-  const fallbackState = createMemoryCacheState();
+  const fallbackCache = new MemoryResponseCache();
   return async (c, next) => {
     if (c.req.method !== "GET") {
       await next();
@@ -351,14 +269,14 @@ export function withCache(config: CacheConfig): HonoMiddleware {
     const cacheKey = generateCacheKey(c, config);
 
     if (isCloudflareWorkers()) {
-      return handleCloudflareCache(c, next, cacheKey, config, fallbackState);
+      return handleCloudflareCache(c, next, cacheKey, config, fallbackCache);
     }
     return handleMemoryCache(
       c,
       next,
       cacheKey,
       config,
-      resolveMemoryCacheState(c, fallbackState),
+      resolveMemoryCache(c, fallbackCache),
     );
   };
 }
@@ -368,7 +286,7 @@ async function handleCloudflareCache(
   next: Next,
   cacheKey: string,
   config: CacheConfig,
-  fallbackState: MemoryCacheState,
+  fallbackCache: MemoryResponseCache,
 ): Promise<Response | void> {
   const url = new URL(c.req.url);
   const fullCacheKey = new Request(`${url.origin}/_cache${cacheKey}`);
@@ -392,7 +310,7 @@ async function handleCloudflareCache(
         next,
         cacheKey,
         config,
-        resolveMemoryCacheState(c, fallbackState),
+        resolveMemoryCache(c, fallbackCache),
       );
     }
     throw error;
@@ -465,11 +383,9 @@ async function handleMemoryCache(
   next: Next,
   cacheKey: string,
   config: CacheConfig,
-  state: MemoryCacheState,
+  cache: MemoryResponseCache,
 ): Promise<Response | void> {
-  maybeCleanup(state);
-
-  const cached = state.cache.get(cacheKey);
+  const cached = cache.get(cacheKey);
 
   if (cached) {
     if (isConditionalHit(c, cached.etag, cached.lastModified)) {
@@ -502,7 +418,7 @@ async function handleMemoryCache(
     headersObj[key] = value;
   });
 
-  state.cache.set(cacheKey, {
+  cache.set(cacheKey, {
     body: responseBody,
     headers: headersObj,
     status: 200,
