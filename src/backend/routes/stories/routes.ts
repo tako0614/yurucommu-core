@@ -38,10 +38,10 @@ import {
 } from "./query-helpers.ts";
 import {
   buildStoryResponse,
-  selectStoryAuthorRows,
   selectStoryViewerRows,
   type StoryResponse,
 } from "./read-results.ts";
+import { selectActorDisplayRows } from "../../lib/actor-display-info.ts";
 import { cleanupExpiredStories } from "../../lib/story-retention.ts";
 import {
   enqueueFanoutToCommunity,
@@ -335,7 +335,9 @@ stories.get("/", async (c) => {
   // Batch fetch author info
   const authorApIds = [...new Set(storiesData.map((s) => s.attributedTo))];
   const [localAuthors, remoteAuthorCache] = await Promise.all([
-    authorApIds.length > 0 ? selectStoryAuthorRows(db, authorApIds) : [],
+    authorApIds.length > 0
+      ? selectActorDisplayRows(db, "local", authorApIds)
+      : [],
     Promise.resolve().then(async () => {
       // We'll resolve after we know which are remote
       return {} as Record<
@@ -504,7 +506,9 @@ stories.get("/:actorId", async (c) => {
   // Batch fetch author info
   const authorApIds = [...new Set(userStories.map((s) => s.attributedTo))];
   const localAuthors =
-    authorApIds.length > 0 ? await selectStoryAuthorRows(db, authorApIds) : [];
+    authorApIds.length > 0
+      ? await selectActorDisplayRows(db, "local", authorApIds)
+      : [];
 
   const authorLocalMap = new Map(localAuthors.map((a) => [a.apId, a]));
   const missingIds = authorApIds.filter((id) => !authorLocalMap.has(id));

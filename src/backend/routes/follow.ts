@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
 import {
-  actorCache,
   actors,
   follows,
   inbox,
@@ -32,6 +31,7 @@ import {
   prepareResponseIfRemote,
   requireActorAndBody,
 } from "./follow-helpers.ts";
+import { selectActorDisplayRows } from "../lib/actor-display-info.ts";
 import { logger } from "../lib/logger.ts";
 
 const log = logger.child({ component: "follow" });
@@ -542,26 +542,10 @@ follow.get("/requests", async (c) => {
   const followerApIds = followRows.map((f) => f.followerApId);
   const [localActors, cachedActors] = await Promise.all([
     followerApIds.length > 0
-      ? db
-          .select({
-            apId: actors.apId,
-            preferredUsername: actors.preferredUsername,
-            name: actors.name,
-            iconUrl: actors.iconUrl,
-          })
-          .from(actors)
-          .where(inArray(actors.apId, followerApIds))
+      ? selectActorDisplayRows(db, "local", followerApIds)
       : Promise.resolve([]),
     followerApIds.length > 0
-      ? db
-          .select({
-            apId: actorCache.apId,
-            preferredUsername: actorCache.preferredUsername,
-            name: actorCache.name,
-            iconUrl: actorCache.iconUrl,
-          })
-          .from(actorCache)
-          .where(inArray(actorCache.apId, followerApIds))
+      ? selectActorDisplayRows(db, "cached", followerApIds)
       : Promise.resolve([]),
   ]);
 
