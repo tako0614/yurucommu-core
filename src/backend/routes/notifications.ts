@@ -38,6 +38,7 @@ import {
   selectProjectedRecipientRows,
 } from "../lib/post-visibility.ts";
 import { feedCursorWhereFromColumns } from "../lib/feed-cursor.ts";
+import { notificationObjectTarget } from "../../../packages/api/src/types/notification-object-target.ts";
 
 const notifications = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -116,25 +117,7 @@ function notificationTarget(
       target_url: `/profile/${encodeURIComponent(activityActorApId)}`,
     };
   }
-  if (objectApId && objectType === "Story") {
-    return {
-      target_kind: "story",
-      target_id: objectApId,
-      target_url: `/?story=${encodeURIComponent(objectApId)}`,
-    };
-  }
-  if (objectApId) {
-    return {
-      target_kind: "post",
-      target_id: objectApId,
-      target_url: `/post/${encodeURIComponent(objectApId)}`,
-    };
-  }
-  return {
-    target_kind: "notifications",
-    target_id: null,
-    target_url: "/notifications",
-  };
+  return notificationObjectTarget(objectApId, objectType === "Story");
 }
 
 // ---------------------------------------------------------------------------
