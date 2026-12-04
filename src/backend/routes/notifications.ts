@@ -3,7 +3,6 @@
 import { Hono } from "hono";
 import {
   and,
-  count,
   desc,
   eq,
   inArray,
@@ -38,6 +37,7 @@ import {
 import {
   NOTIFICATION_ACTIVITY_TYPES,
   notificationEligibilityWhere,
+  notificationUnreadCountQuery,
 } from "../lib/notification-eligibility.ts";
 import {
   emitUnreadSnapshot,
@@ -489,23 +489,10 @@ notifications.get("/unread/count", async (c) => {
   const db = c.get("db");
   await maybeCleanupArchivedNotifications(db, actor.ap_id);
 
-  // SAME shared eligibility builder as the list and push delivery: not-self,
-  // user-facing types, archive exclusion (an archived UNREAD notification must
-  // not leave a phantom count the client can never clear), the direct-DM
-  // exclusion (a DM has its own badge), and block/mute suppression.
-  const result = await db
-    .select({ count: count() })
-    .from(inboxTable)
-    .innerJoin(activities, eq(inboxTable.activityApId, activities.apId))
-    .leftJoin(objects, eq(activities.objectApId, objects.apId))
-    .where(
-      and(
-        eq(inboxTable.actorApId, actor.ap_id),
-        eq(inboxTable.read, 0),
-        ...notificationEligibilityWhere(db, actor.ap_id, { direct: "exclude" }),
-      ),
-    )
-    .get();
+  const result = await notificationUnreadCountQuery(
+    db,
+    () => actor.ap_id,
+  ).get();
 
   return c.json({ count: result?.count ?? 0 });
 });

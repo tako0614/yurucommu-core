@@ -13,6 +13,7 @@
 
 import {
   and,
+  count,
   eq,
   exists,
   inArray,
@@ -151,4 +152,25 @@ export function notificationEligibilityWhere(
   if (blockMute) conditions.push(blockMute);
 
   return conditions;
+}
+
+/** Build the unread social count query for the badge and realtime snapshot. */
+export function notificationUnreadCountQuery(
+  db: Database,
+  readActorApId: () => string,
+) {
+  return db
+    .select({ count: count() })
+    .from(inbox)
+    .innerJoin(activities, eq(inbox.activityApId, activities.apId))
+    .leftJoin(objects, eq(activities.objectApId, objects.apId))
+    .where(
+      and(
+        eq(inbox.actorApId, readActorApId()),
+        eq(inbox.read, 0),
+        ...notificationEligibilityWhere(db, readActorApId(), {
+          direct: "exclude",
+        }),
+      ),
+    );
 }
