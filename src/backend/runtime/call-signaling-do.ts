@@ -22,10 +22,13 @@ import type {
   RtcSignalEnvelopeV1,
 } from "../../../packages/api/src/types/call.ts";
 import {
-  isTerminalCallState,
   parseClientToHubFrame,
   parseRtcSignalEnvelope,
 } from "../../../packages/api/src/types/call.ts";
+import {
+  listStoredCallRecords,
+  writeCallRecordSnapshot,
+} from "./calls/call-record-storage.ts";
 import { consumeOneTimeTicket, mintOneTimeTicket } from "./one-time-ticket.ts";
 
 // --- Minimal Cloudflare DO + Hibernatable WebSocket surface ----------------
@@ -57,7 +60,6 @@ type CallDoEnv = EnvVars & {
 
 const ALARM_INTERVAL_MS = 15_000;
 const ACTOR_KEY = "actor";
-const CALL_PREFIX = "call:";
 const TICKET_PREFIX = "ticket:";
 
 export class CallSignalingDurableObject {
@@ -274,16 +276,12 @@ export class CallSignalingDurableObject {
         // another reentrant event can update it, and keep writes in that order.
         const snapshot = structuredClone(call);
         this.trackWrite(async () => {
-          if (isTerminalCallState(snapshot.state)) {
-            await storage.delete(`${CALL_PREFIX}${snapshot.callId}`);
-          } else {
-            await storage.put(`${CALL_PREFIX}${snapshot.callId}`, snapshot);
-          }
+          await writeCallRecordSnapshot(snapshot, () => storage);
           await base.persist?.(snapshot);
         });
       },
     });
-    const stored = await storage.list<CallRecord>({ prefix: CALL_PREFIX });
+    const stored = await listStoredCallRecords(storage);
     hub.hydrate([...stored.values()]);
     this.hub = hub;
     return hub;
