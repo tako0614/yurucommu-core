@@ -1,12 +1,7 @@
 import type { IQueueMessage } from "../runtime/queue.ts";
 import { and, asc, eq, inArray, lte } from "drizzle-orm";
 
-import {
-  affectedRowCount,
-  notificationPushers,
-  notificationPushJobs,
-  type Database,
-} from "../../db/index.ts";
+import { affectedRowCount, notificationPushers } from "../../db/index.ts";
 import type { Env } from "../types.ts";
 import type { SocialNotificationProduct } from "./notification-pusher-contract.ts";
 import type { StoredPusher } from "./notification-pushers.ts";
@@ -23,6 +18,16 @@ import {
   loadPushEvent,
   unreadCountForProduct,
 } from "./notification-push-queries.ts";
+import {
+  claimPushJob,
+  finishJob,
+  loadPushJob,
+  recordPushFailure,
+  refreshProcessingLease,
+  requeueStalePushJob,
+  savePendingPusherIds,
+  type ProcessingLease,
+} from "./notification-push-job-state.ts";
 import { logger } from "./logger.ts";
 import { generateId } from "./oauth-utils.ts";
 import { MAX_NOTIFICATION_PUSH_ATTEMPTS } from "./notification-push-outbox.ts";
@@ -66,22 +71,13 @@ export const MAX_NOTIFICATION_PUSH_DISPATCH = 16;
 
 const STALE_PROCESSING_MS = 2 * 60 * 1000;
 
-type ProcessingLease = {
-  jobId: string;
-  processingToken: string;
-};
-
 export async function processNotificationPushJob(
   env: Env,
   body: DeliveryNotificationPushMessageV1,
   message: IQueueMessage<DeliveryQueueMessageV1>,
 ): Promise<void> {
   const db = env.DB_INSTANCE;
-  let job = await db
-    .select()
-    .from(notificationPushJobs)
-    .where(eq(notificationPushJobs.id, body.jobId))
-    .get();
+  let job = await loadPushJob(db, body);
   if (!job || job.status === "delivered" || job.status === "failed") {
     message.ack();
     return;
@@ -98,20 +94,7 @@ export async function processNotificationPushJob(
     // stale row both satisfy the old broad claim predicate and duplicate a
     // push. Only the worker that wins this processing -> queued CAS may proceed.
     const reclaimedAt = new Date().toISOString();
-    const reclaimed = await db
-      .update(notificationPushJobs)
-      .set({
-        status: "queued",
-        processingToken: null,
-        updatedAt: reclaimedAt,
-      })
-      .where(
-        and(
-          eq(notificationPushJobs.id, job.id),
-          eq(notificationPushJobs.status, "processing"),
-          eq(notificationPushJobs.updatedAt, job.updatedAt),
-        ),
-      );
+    const reclaimed = await requeueStalePushJob(db, job, reclaimedAt);
     if (affectedRowCount(reclaimed) === 0) {
       message.retry({ delaySeconds: 30 });
       return;
@@ -126,21 +109,7 @@ export async function processNotificationPushJob(
 
   const now = new Date().toISOString();
   const processingToken = generateId(16);
-  const claimed = await db
-    .update(notificationPushJobs)
-    .set({ status: "processing", processingToken, updatedAt: now })
-    .where(
-      and(
-        eq(notificationPushJobs.id, job.id),
-        eq(notificationPushJobs.status, job.status),
-        eq(notificationPushJobs.updatedAt, job.updatedAt),
-        // Honor the backoff schedule: a duplicate message that survived a
-        // double-enqueue race must not claim a retry_wait row before its
-        // nextAttemptAt, which would bypass exponential backoff / Retry-After
-        // and hammer a gateway that is actively rate-limiting us.
-        lte(notificationPushJobs.nextAttemptAt, now),
-      ),
-    );
+  const claimed = await claimPushJob(db, job, processingToken, now);
   if (affectedRowCount(claimed) === 0) {
     // Another Queue delivery owns this job now, or it is not yet due. Do not
     // ack the competing message permanently: a retry lets it observe the
@@ -195,13 +164,12 @@ export async function processNotificationPushJob(
           .orderBy(asc(notificationPushers.createdAt))
           .limit(MAX_NOTIFICATION_PUSH_DISPATCH)
       ).map((row) => row.id);
-      const pendingIdsUpdated = await db
-        .update(notificationPushJobs)
-        .set({
-          pendingPusherIdsJson: JSON.stringify(pendingIds),
-          updatedAt: now,
-        })
-        .where(processingLeaseWhere(lease));
+      const pendingIdsUpdated = await savePendingPusherIds(
+        db,
+        lease,
+        pendingIds,
+        now,
+      );
       if (affectedRowCount(pendingIdsUpdated) === 0) {
         message.ack();
         return;
@@ -407,68 +375,6 @@ export async function processNotificationPushJob(
     }
     message.retry({ delaySeconds });
   }
-}
-
-function recordPushFailure(
-  db: Database,
-  lease: ProcessingLease,
-  attempts: number,
-  detailsForUpdate: () => {
-    pendingPusherIdsJson?: string;
-    nextAttemptAt?: string;
-    lastError: string;
-  },
-) {
-  const update = db.update(notificationPushJobs);
-  const details = detailsForUpdate();
-  return update
-    .set({
-      status: details.nextAttemptAt === undefined ? "failed" : "retry_wait",
-      processingToken: null,
-      attempts,
-      ...details,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(processingLeaseWhere(lease));
-}
-
-async function finishJob(
-  db: Database,
-  lease: ProcessingLease,
-  lastError: string | null,
-): Promise<boolean> {
-  const now = new Date().toISOString();
-  const finished = await db
-    .update(notificationPushJobs)
-    .set({
-      status: "delivered",
-      processingToken: null,
-      pendingPusherIdsJson: "[]",
-      lastError,
-      deliveredAt: now,
-      updatedAt: now,
-    })
-    .where(processingLeaseWhere(lease));
-  return affectedRowCount(finished) > 0;
-}
-
-function processingLeaseWhere(lease: ProcessingLease) {
-  return and(
-    eq(notificationPushJobs.id, lease.jobId),
-    eq(notificationPushJobs.status, "processing"),
-    eq(notificationPushJobs.processingToken, lease.processingToken),
-  );
-}
-
-async function refreshProcessingLease(
-  db: Database,
-  lease: ProcessingLease,
-): Promise<boolean> {
-  const refreshed = await db
-    .update(notificationPushJobs)
-    .set({ updatedAt: new Date().toISOString() })
-    .where(processingLeaseWhere(lease));
-  return affectedRowCount(refreshed) > 0;
 }
 
 function parsePendingIds(value: string | null): string[] | null {
