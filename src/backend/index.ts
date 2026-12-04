@@ -31,7 +31,6 @@ import mobileRoutes from "./routes/mobile.ts";
 import notificationPusherRoutes from "./routes/notification-pushers.ts";
 import rtcRoutes from "./routes/rtc/index.ts";
 import realtimeRoutes from "./routes/realtime/index.ts";
-import { sweepRealtimeNotifications } from "./runtime/realtime-hub.ts";
 
 import { rateLimit, RateLimitConfigs } from "./middleware/rate-limit.ts";
 import { csrfProtection } from "./middleware/csrf.ts";
@@ -43,52 +42,14 @@ import {
 import { logger } from "./lib/logger.ts";
 
 const log = logger.child({ component: "backend.index" });
-let lastOutboxRecoverySweep = 0;
 import type { R2Bucket } from "@cloudflare/workers-types";
-import { runOutboxSweep } from "./runtime/outbox-sweep.ts";
+import { mountRequestOutboxSweep } from "./runtime/request-outbox-sweep.ts";
 import {
   type BackendPluginContextV1,
   type CreateYurucommuBackendAppOptionsV1,
   YURUCOMMU_BACKEND_PLUGIN_API_VERSION,
   type YurucommuApp,
 } from "../plugin/contract.ts";
-
-type OutboxSweepState = {
-  rerun: boolean;
-  promise: Promise<void>;
-};
-
-const outboxSweeps = new WeakMap<object, OutboxSweepState>();
-
-function requestOutboxSweep(env: Env): Promise<void> {
-  const key = env.DB_INSTANCE;
-  const existing = outboxSweeps.get(key);
-  if (existing) {
-    // A completed mutation may have created rows after the current scan.
-    // Share its lifetime, but request another pass before that lifetime ends.
-    existing.rerun = true;
-    return existing.promise;
-  }
-
-  const state: OutboxSweepState = {
-    rerun: false,
-    promise: Promise.resolve(),
-  };
-  outboxSweeps.set(key, state);
-  state.promise = (async () => {
-    try {
-      do {
-        state.rerun = false;
-        await runOutboxSweep(env, log, sweepRealtimeNotifications);
-      } while (state.rerun);
-    } finally {
-      // Release in the same continuation that decides to stop. A separate
-      // Promise.finally would leave a window accepting an unconsumed rerun.
-      if (outboxSweeps.get(key) === state) outboxSweeps.delete(key);
-    }
-  })();
-  return state.promise;
-}
 
 export {
   type BackendPluginContextV1,
@@ -306,42 +267,7 @@ function applyGlobalMiddleware(
     setSecurityHeader("Strict-Transport-Security", "max-age=31536000");
   });
 
-  app.use("*", async (c, next) => {
-    const baseEnv = c.env;
-    c.set("db", c.env.DB_INSTANCE);
-    await next();
-
-    // Every unread inbox insert is captured by the DB outbox trigger. Flush it
-    // after the request instead of wiring every follow/like/story/DM write path
-    // separately (which is both leak- and duplicate-prone). Queue binding is
-    // optional; when absent this is an immediate no-op and the durable rows stay
-    // pending until a correctly configured runtime handles later traffic.
-    const method = c.req.method.toUpperCase();
-    const now = Date.now();
-    const mutating = !["GET", "HEAD", "OPTIONS"].includes(method);
-    const acceptedMutation =
-      mutating && c.res.status >= 200 && c.res.status < 400;
-    const recoveryDue = now - lastOutboxRecoverySweep >= 60_000;
-    if (acceptedMutation || recoveryDue) {
-      if (recoveryDue) lastOutboxRecoverySweep = now;
-      const sweep = requestOutboxSweep(baseEnv);
-      // Prefer to run the sweep AFTER the response is sent (waitUntil) so its
-      // 2-4 D1 round-trips never add latency to the request. `executionCtx`
-      // throws when no runtime context exists (tests / plain fetch); fall back
-      // to awaiting inline there.
-      let deferred = false;
-      try {
-        const ctx = c.executionCtx;
-        if (ctx && typeof ctx.waitUntil === "function") {
-          ctx.waitUntil(sweep);
-          deferred = true;
-        }
-      } catch {
-        // No execution context; await inline below.
-      }
-      if (!deferred) await sweep;
-    }
-  });
+  mountRequestOutboxSweep(app, log);
 
   app.use("/api/*", async (c, next) => {
     await extractActorFromSession(c);
