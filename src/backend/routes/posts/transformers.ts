@@ -140,13 +140,6 @@ export type FormattedPost = {
   bookmarked?: boolean;
 };
 
-const MENTION_REGEX = /@([a-zA-Z0-9_]+(?:@[a-zA-Z0-9.-]+)?)/g;
-
-export function extractMentions(content: string): string[] {
-  const matches = Array.from(content.matchAll(MENTION_REGEX), (m) => m[1]);
-  return [...new Set(matches)];
-}
-
 export function formatPost(
   p: PostRow,
   currentActorApId?: string,

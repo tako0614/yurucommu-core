@@ -7,7 +7,7 @@ import posts from "../../routes/posts.ts";
 import {
   deriveContentTags,
   resolvePostMentions,
-} from "../../routes/posts/post-helpers.ts";
+} from "../../lib/post-mentions.ts";
 import { createTestDb } from "../helpers/d1-semantics.ts";
 
 const origin = "https://reply.fixture.test";

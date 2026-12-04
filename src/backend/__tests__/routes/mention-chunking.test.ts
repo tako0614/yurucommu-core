@@ -6,7 +6,7 @@ import { createClient } from "@libsql/client";
 import * as schema from "../../../db/schema.ts";
 import type { Database } from "../../../db/index.ts";
 import { actors } from "../../../db/index.ts";
-import { deriveContentTags } from "../../routes/posts/post-helpers.ts";
+import { deriveContentTags } from "../../lib/post-mentions.ts";
 
 // DEEP round-2 #5: processMentions / deriveContentTags built an unchunked
 // inArray over up to ~hundreds of mention tokens, exceeding D1's 100-bound-param
