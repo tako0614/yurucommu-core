@@ -1,21 +1,9 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
-import {
-  communityMembers,
-  follows,
-  objects,
-  storyVotes,
-} from "../../../db/index.ts";
+import { communityMembers, follows, objects } from "../../../db/index.ts";
 import { formatUsername, objectApId, safeJsonParse } from "../../lib/ap-ids.ts";
-import {
-  isActorBlockedStrict,
-  operatorActorNotBlockedSql,
-} from "../../lib/blocklist.ts";
+import { isActorBlockedStrict } from "../../lib/blocklist.ts";
 import { selectActorDisplayRows } from "../../lib/actor-display-info.ts";
-
-interface VoteResults {
-  [optionIndex: number]: number;
-}
 
 type OverlayPosition = {
   x: number;
@@ -121,97 +109,6 @@ export async function canViewerReadStory(
     )
     .get();
   return Boolean(follow);
-}
-
-// ---------------------------------------------------------------------------
-// Vote helpers
-// ---------------------------------------------------------------------------
-
-/** Get vote counts for a single story, keyed by option index. */
-export async function getVoteCounts(
-  db: Database,
-  storyApId: string,
-): Promise<VoteResults> {
-  const votes = await db
-    .select({
-      optionIndex: storyVotes.optionIndex,
-      count: count(),
-    })
-    .from(storyVotes)
-    .where(
-      and(
-        eq(storyVotes.storyApId, storyApId),
-        operatorActorNotBlockedSql(sql`${storyVotes.actorApId}`),
-      ),
-    )
-    .groupBy(storyVotes.optionIndex);
-
-  return Object.fromEntries(votes.map((v) => [v.optionIndex, v.count]));
-}
-
-/** Sum all vote counts in a VoteResults record. */
-export function sumVotes(votes: VoteResults): number {
-  return Object.values(votes).reduce((sum, count) => sum + count, 0);
-}
-
-/**
- * Batch-fetch vote counts and (optionally) the current user's votes
- * for a list of story ap_ids.
- */
-export async function fetchBatchVotes(
-  db: Database,
-  storyApIds: string[],
-  actorApId?: string,
-): Promise<{
-  allVotes: Record<string, VoteResults>;
-  userVotes: Record<string, number>;
-}> {
-  if (storyApIds.length === 0) {
-    return { allVotes: {}, userVotes: {} };
-  }
-
-  const voteCounts = await db
-    .select({
-      storyApId: storyVotes.storyApId,
-      optionIndex: storyVotes.optionIndex,
-      count: count(),
-    })
-    .from(storyVotes)
-    .where(
-      and(
-        inArray(storyVotes.storyApId, storyApIds),
-        operatorActorNotBlockedSql(sql`${storyVotes.actorApId}`),
-      ),
-    )
-    .groupBy(storyVotes.storyApId, storyVotes.optionIndex);
-
-  const allVotes: Record<string, VoteResults> = {};
-  for (const v of voteCounts) {
-    if (!allVotes[v.storyApId]) allVotes[v.storyApId] = {};
-    allVotes[v.storyApId][v.optionIndex] = v.count;
-  }
-
-  let userVotes: Record<string, number> = {};
-  if (actorApId) {
-    const rows = await db
-      .select({
-        storyApId: storyVotes.storyApId,
-        optionIndex: storyVotes.optionIndex,
-      })
-      .from(storyVotes)
-      .where(
-        and(
-          inArray(storyVotes.storyApId, storyApIds),
-          eq(storyVotes.actorApId, actorApId),
-          operatorActorNotBlockedSql(sql`${storyVotes.actorApId}`),
-        ),
-      );
-    userVotes = Object.fromEntries(
-      rows.map((r) => [r.storyApId, r.optionIndex]),
-    );
-  }
-
-  return { allVotes, userVotes };
 }
 
 // ---------------------------------------------------------------------------
