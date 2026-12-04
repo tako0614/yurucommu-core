@@ -2,6 +2,7 @@ import type {
   Notification,
   NotificationTargetKind,
 } from "../../types/index.ts";
+import { notificationObjectTarget } from "../../types/notification-object-target.ts";
 
 export interface NotificationTarget {
   readonly target_kind: NotificationTargetKind;
@@ -84,23 +85,8 @@ export function resolveNotificationTarget(
   }
 
   const objectApId = notification.object_ap_id;
-  if (objectApId && isStoryNotification(notification)) {
-    return {
-      target_kind: "story",
-      target_id: objectApId,
-      target_url: `/?story=${encodeURIComponent(objectApId)}`,
-    };
-  }
-  if (objectApId) {
-    return {
-      target_kind: "post",
-      target_id: objectApId,
-      target_url: `/post/${encodeURIComponent(objectApId)}`,
-    };
-  }
-  return {
-    target_kind: "notifications",
-    target_id: null,
-    target_url: "/notifications",
-  };
+  return notificationObjectTarget(
+    objectApId,
+    objectApId ? isStoryNotification(notification) : false,
+  );
 }
