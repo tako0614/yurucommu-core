@@ -3,6 +3,7 @@ import {
   parseRtcSignalEnvelope,
   type RtcSignalEnvelopeV1,
 } from "../../../../packages/api/src/types/call.ts";
+import type { CallRecord } from "../../lib/rtc/call-record.ts";
 
 export const CALL_RELAY_JOB_MAX_BYTES = 4 * 1024 * 1024;
 export const CALL_RELAY_MAX_PENDING = 64;
@@ -15,11 +16,7 @@ export type CallRelayContinuation =
 
 /** Fields the relay journal needs to prepare a job from a hub request. */
 export interface CallRelayPreparation {
-  call: {
-    callId: string;
-    generation?: string;
-    peerSignalEndpoint?: string;
-  };
+  call: Pick<CallRecord, "callId" | "generation" | "peerSignalEndpoint">;
   envelope: RtcSignalEnvelopeV1;
   continuation: CallRelayContinuation;
 }

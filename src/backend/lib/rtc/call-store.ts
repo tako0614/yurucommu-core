@@ -9,22 +9,22 @@ import { callSessions, legacyCallSessions, nowIso } from "../../../db/index.ts";
 import type {
   CallSessionSummary,
   CallDirection,
-  CallMediaKind,
   CallState,
-  SfuFocus,
 } from "../../../../packages/api/src/types/call.ts";
 import { isTerminalCallState } from "../../../../packages/api/src/types/call.ts";
+import type { CallRecord } from "./call-record.ts";
 
-interface CallSessionWriteInput {
-  callId: string;
-  peerApId: string;
-  peerSignalEndpoint?: string;
-  direction: CallDirection;
-  state: CallState;
-  media: CallMediaKind;
-  sfuFocus: SfuFocus | null;
-  connectedAt?: number;
-}
+type CallSessionWriteInput = Pick<
+  CallRecord,
+  | "callId"
+  | "peerApId"
+  | "peerSignalEndpoint"
+  | "direction"
+  | "state"
+  | "media"
+  | "sfuFocus"
+  | "connectedAt"
+>;
 
 /** Insert or update the durable row for a call transition. */
 export async function upsertCallSession(

@@ -1,5 +1,5 @@
 /** Call lifecycle and effect coordination for the candidate Actor adapter. */
-import { CallHub, type CallRecord, type HubPort } from "./call-hub-core.ts";
+import { CallHub, type HubPort } from "./call-hub-core.ts";
 import {
   parseClientToHubFrame,
   parseRtcSignalEnvelope,

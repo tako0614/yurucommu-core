@@ -34,7 +34,10 @@ import {
   RTC_SIGNAL_ENVELOPE_VERSION,
 } from "../../../packages/api/src/types/call.ts";
 import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
+import type { CallRecord } from "../lib/rtc/call-record.ts";
 import type { CallRelayContinuation } from "./calls/call-relay.ts";
+
+export type { CallRecord } from "../lib/rtc/call-record.ts";
 
 export interface DeferredCallRelay {
   call: CallRecord;
@@ -46,22 +49,6 @@ export interface DeferredCallRelay {
 export interface HubConnection {
   send(frame: HubToClientFrame): void;
   close(code?: number, reason?: string): void;
-}
-
-/** In-flight call, tracked per hub (= per local actor). */
-export interface CallRecord {
-  callId: string;
-  peerApId: string;
-  peerSignalEndpoint?: string;
-  direction: CallDirection;
-  state: CallState;
-  media: CallMediaKind;
-  sfuFocus: SfuFocus | null;
-  createdAt: number;
-  updatedAt: number;
-  connectedAt?: number;
-  /** Private Actor incarnation of a reusable callId, never federation wire. */
-  generation?: string;
 }
 
 /** Side-effect port the hosting runtime supplies. */

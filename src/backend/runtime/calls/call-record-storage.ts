@@ -1,4 +1,4 @@
-import type { CallRecord } from "../call-hub-core.ts";
+import type { CallRecord } from "../../lib/rtc/call-record.ts";
 import { isTerminalCallState } from "../../../../packages/api/src/types/call.ts";
 
 const CALL_RECORD_PREFIX = "call:";
