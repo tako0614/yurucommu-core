@@ -31,8 +31,8 @@ import {
   preparePersistAndFanout,
   preparePersistAndFanoutToCommunity,
 } from "./activity-fanout.ts";
+import { deriveContentTags } from "../../lib/post-mentions.ts";
 import {
-  deriveContentTags,
   validateContentEdit,
   validateCreatePostBody,
   validateEditBody,

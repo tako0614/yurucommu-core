@@ -12,7 +12,7 @@ import { eq, inArray, or } from "drizzle-orm";
 import { selectViewerPostInteractionRows } from "../../lib/post-interaction-rows.ts";
 import { objectApId } from "../../lib/ap-ids.ts";
 import { isRecord, parseJsonObject } from "../../lib/parse-helpers.ts";
-import type { PostAttachment, PostTag } from "../../lib/post-content-types.ts";
+import type { PostAttachment } from "../../lib/post-content-types.ts";
 import type { PostRow } from "./transformers.ts";
 
 export type {
@@ -38,27 +38,6 @@ export type CreatePostBody = {
 export type PostDetailRow = PostRow & {
   to_json?: string | null;
   bookmarked?: number;
-};
-
-export type MentionFailure = {
-  mention: string;
-  stage: "resolve" | "persist_activity" | "persist_inbox";
-  reason: string;
-};
-
-/**
- * Result of resolving the @mentions in a post: per-mention failures, the
- * `Mention` tag array to attach to the outbound Note/Create, and the resolved
- * actor IRIs (local + remote) that must be added to `cc` and — for remote
- * actors — delivered to.
- */
-export type ProcessMentionsResult = {
-  failures: MentionFailure[];
-  tags: PostTag[];
-  /** All resolved mentioned actor IRIs (local + remote), de-duplicated. */
-  mentionedActorApIds: string[];
-  /** Resolved remote mentioned actor IRIs that need direct inbox delivery. */
-  remoteMentionedActorApIds: string[];
 };
 
 export type AuthorInfo = {

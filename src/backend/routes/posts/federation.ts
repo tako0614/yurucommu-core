@@ -23,7 +23,9 @@ import type { Env } from "../../types.ts";
 import {
   persistPostMentionProjections,
   resolvePostMentions,
-} from "./post-helpers.ts";
+  type MentionFailure,
+  type ProcessMentionsResult,
+} from "../../lib/post-mentions.ts";
 import {
   buildAddressing,
   buildCommunityObjectAddressing,
@@ -32,12 +34,7 @@ import {
   preparePersistAndFanoutToCommunity,
   type CommunityAddressingTarget,
 } from "./activity-fanout.ts";
-import type {
-  MentionFailure,
-  PostAttachment,
-  PostTag,
-  ProcessMentionsResult,
-} from "./queries.ts";
+import type { PostAttachment, PostTag } from "../../lib/post-content-types.ts";
 
 const log = logger.child({ component: "posts.federation" });
 const PUBLIC_COLLECTION = "https://www.w3.org/ns/activitystreams#Public";
