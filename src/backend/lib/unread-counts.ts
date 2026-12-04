@@ -17,14 +17,9 @@
  *   own, after the later of the per-community read time and the join time.
  */
 
-import { and, count, eq, sql } from "drizzle-orm";
-import {
-  activities,
-  inbox as inboxTable,
-  objects,
-  type Database,
-} from "../../db/index.ts";
-import { notificationEligibilityWhere } from "./notification-eligibility.ts";
+import { sql } from "drizzle-orm";
+import type { Database } from "../../db/index.ts";
+import { notificationUnreadCountQuery } from "./notification-eligibility.ts";
 import { operatorActorNotBlockedSql } from "./blocklist.ts";
 import { personalActorNotSuppressedSql } from "./personal-actor-moderation.ts";
 import { unreadTalkObjectSql } from "./talk-read-receipts.ts";
@@ -95,19 +90,7 @@ export async function notificationUnreadCount(
   db: Database,
   actorApId: string,
 ): Promise<number> {
-  const result = await db
-    .select({ count: count() })
-    .from(inboxTable)
-    .innerJoin(activities, eq(inboxTable.activityApId, activities.apId))
-    .leftJoin(objects, eq(activities.objectApId, objects.apId))
-    .where(
-      and(
-        eq(inboxTable.actorApId, actorApId),
-        eq(inboxTable.read, 0),
-        ...notificationEligibilityWhere(db, actorApId, { direct: "exclude" }),
-      ),
-    )
-    .get();
+  const result = await notificationUnreadCountQuery(db, () => actorApId).get();
   return Number(result?.count ?? 0);
 }
 
