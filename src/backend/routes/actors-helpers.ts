@@ -5,11 +5,9 @@ import {
   actorCache,
   actors,
   announces,
-  blocks,
   bookmarks,
   follows,
   likes,
-  mutes,
 } from "../../db/index.ts";
 import { chunkForInClause } from "../lib/chunk.ts";
 import type { Actor, Env, Variables } from "../types.ts";
@@ -20,7 +18,6 @@ import {
   parseOffset,
 } from "../lib/ap-ids.ts";
 import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
-import { canonicalPersonalModerationActorId } from "../lib/personal-actor-moderation.ts";
 import { operatorActorNotBlockedSql } from "../lib/blocklist.ts";
 
 // Hono context with our app's bindings and variables
@@ -335,125 +332,6 @@ export async function loadPostInteractions(
     bookmarkedIds: new Set(bookmarkRows.map((b) => b.objectApId)),
     repostedIds: new Set(announceRows.map((a) => a.objectApId)),
   };
-}
-
-/**
- * Generic list handler for relation lists (blocked, muted).
- * Fetches paginated relations, batch-loads actor info, and returns formatted summaries.
- */
-export async function listRelation<
-  T extends { [K in ApIdKey]: string },
-  ApIdKey extends string,
->(
-  c: AppContext,
-  findMany: (
-    db: Database,
-    actorApIdVal: string,
-    limit: number,
-    offset: number,
-  ) => Promise<T[]>,
-  apIdKey: ApIdKey,
-  responseKey: string,
-): Promise<Response> {
-  const result = requireActor(c);
-  if (result instanceof Response) return result;
-  const actor = result;
-
-  const db = c.get("db");
-  const limit = parseLimit(c.req.query("limit"), 100, 500);
-  const offset = parseOffset(c.req.query("offset"), 0, 10000);
-
-  const rows = await findMany(db, actor.ap_id, limit, offset);
-  const targetApIds = rows.map((r) => r[apIdKey]);
-  const infoMap = await loadActorInfoMap(db, targetApIds);
-
-  return c.json({
-    [responseKey]: rows.map((r) =>
-      formatActorSummary(r[apIdKey], infoMap.get(r[apIdKey])),
-    ),
-  });
-}
-
-// Per-actor cap on block / mute rows. The target ap_id is an arbitrary string
-// (no FK, no existence check — a remote actor need not be resolvable), so
-// without a cap one account could loop POST with distinct synthetic ids and grow
-// the blocks/mutes table without bound. 5000 is far above any real user's set.
-export const MAX_RELATIONS_PER_ACTOR = 5000;
-
-/**
- * Generic create handler for relation upserts (block, mute).
- */
-export async function createRelation(
-  c: AppContext,
-  verb: string,
-  upsert: (
-    db: Database,
-    actorApIdVal: string,
-    targetApId: string,
-  ) => Promise<unknown>,
-  countExisting: (db: Database, actorApIdVal: string) => Promise<number>,
-  relationExists: (
-    db: Database,
-    actorApIdVal: string,
-    targetApId: string,
-  ) => Promise<boolean>,
-): Promise<Response> {
-  const result = requireActor(c);
-  if (result instanceof Response) return result;
-  const actor = result;
-
-  const body = await c.req.json<{ ap_id: string }>();
-  if (!body.ap_id) return c.json({ error: "ap_id required" }, 400);
-  const canonicalTargetApId = canonicalPersonalModerationActorId(body.ap_id);
-  if (canonicalTargetApId === canonicalPersonalModerationActorId(actor.ap_id)) {
-    return c.json({ error: `Cannot ${verb} yourself` }, 400);
-  }
-
-  const db = c.get("db");
-  // Bound the per-actor relation set (soft cap; a small concurrent overshoot is
-  // harmless). Existing identities remain idempotent at the cap, including a
-  // legacy raw spelling that is cosmetically equivalent to the presented ID.
-  // Check identity only on the full-cap path so ordinary creates retain the
-  // existing one-count + one-upsert query shape.
-  if (
-    (await countExisting(db, actor.ap_id)) >= MAX_RELATIONS_PER_ACTOR &&
-    !(await relationExists(db, actor.ap_id, body.ap_id))
-  ) {
-    return c.json({ error: `${verb} limit reached` }, 429);
-  }
-  // Retain the exact actor spelling the user acted on. Feed queries expand
-  // this one row to raw + canonical identity, so historical content under the
-  // presented spelling and future canonical content are both suppressed
-  // without storing duplicate moderation rows or consuming the relation quota.
-  await upsert(db, actor.ap_id, body.ap_id);
-
-  return c.json({ success: true });
-}
-
-/**
- * Generic delete handler for relation removals (unblock, unmute).
- */
-export async function deleteRelation(
-  c: AppContext,
-  label: string,
-  remove: (
-    db: Database,
-    actorApIdVal: string,
-    targetApId: string,
-  ) => Promise<unknown>,
-): Promise<Response> {
-  const result = requireActor(c);
-  if (result instanceof Response) return result;
-  const actor = result;
-
-  const body = await c.req.json<{ ap_id: string }>();
-  if (!body.ap_id) return c.json({ error: "ap_id required" }, 400);
-  const targetApId = canonicalPersonalModerationActorId(body.ap_id);
-
-  const db = c.get("db");
-  await remove(db, actor.ap_id, targetApId);
-
-  return c.json({ success: true });
 }
 
 /**

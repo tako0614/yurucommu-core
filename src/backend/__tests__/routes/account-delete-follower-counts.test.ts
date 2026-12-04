@@ -32,7 +32,7 @@ import {
 } from "../../../db/index.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
 import type { ObjectStore } from "../../runtime/types.ts";
-import { MAX_RELATIONS_PER_ACTOR } from "../../routes/actors-helpers.ts";
+import { MAX_RELATIONS_PER_ACTOR } from "../../routes/actor-personal-moderation-routes.ts";
 import actorsRoute from "../../routes/actors.ts";
 
 /**

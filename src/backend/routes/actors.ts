@@ -3,7 +3,6 @@ import { deleteCookie } from "hono/cookie";
 import {
   and,
   asc,
-  count,
   desc,
   eq,
   inArray,
@@ -17,11 +16,9 @@ import {
   activities,
   actorCache,
   actors,
-  blocks,
   follows,
   inbox,
   mediaUploads,
-  mutes,
   notDeleted,
   nowIso,
   objects,
@@ -47,25 +44,15 @@ import {
   resolveMoveTarget,
 } from "../lib/account-migration.ts";
 import { getInstanceFetchSigner } from "./activitypub/query-helpers.ts";
-import { blockActorAndSeverFollowPair } from "../lib/follow-edge-mutations.ts";
 import { activityPubActorIdentityMatchesSql } from "../lib/activitypub-actor-identity-sql.ts";
-import {
-  deletePersonalActorBlock,
-  deletePersonalActorMute,
-  personalActorIsBlockedBy,
-  resolveRetainedPersonalMuteTarget,
-} from "../lib/personal-actor-moderation.ts";
 import { deleteLocalAccount } from "../lib/account-deletion-lifecycle.ts";
 import { CacheTags, CacheTTL, withCache } from "../middleware/cache.ts";
 import {
   type AppContext,
   actorExists,
-  createRelation,
-  deleteRelation,
   isValidHttpUrl,
   isValidProfileImageUrl,
   listFollowRelation,
-  listRelation,
   loadActorInfoMap,
   loadPostInteractions,
   MAX_ACTOR_POSTS_LIMIT,
@@ -75,6 +62,7 @@ import {
   requireActor,
   resolveActorApId,
 } from "./actors-helpers.ts";
+import { registerActorPersonalModerationRoutes } from "./actor-personal-moderation-routes.ts";
 import { reapReplacedMediaUrl } from "../lib/object-delete-cascade.ts";
 import { safeUrlJoin } from "../lib/activitypub-helpers.ts";
 import { isActorBlockedStrict } from "../lib/blocklist.ts";
@@ -237,120 +225,7 @@ actorsRoute.get(
   },
 );
 
-// Get blocked users for current actor
-actorsRoute.get("/me/blocked", async (c) => {
-  return listRelation(
-    c,
-    (db, actorId, limit, offset) =>
-      db
-        .select({
-          blockedApId: blocks.blockedApId,
-          createdAt: blocks.createdAt,
-        })
-        .from(blocks)
-        .where(eq(blocks.blockerApId, actorId))
-        // createdAt is non-unique millisecond text; add the PK discriminator
-        // (blockedApId) so OFFSET paging is deterministic and same-ms ties are
-        // never skipped/duplicated across a page boundary.
-        .orderBy(desc(blocks.createdAt), desc(blocks.blockedApId))
-        .limit(limit)
-        .offset(offset),
-    "blockedApId",
-    "blocked",
-  );
-});
-
-// Block a user
-actorsRoute.post("/me/blocked", async (c) => {
-  return createRelation(
-    c,
-    "block",
-    async (db, actorId, targetId) => {
-      // The block row, both follow-edge removals, and all four counter
-      // reconciliations are one D1 commit. Without that boundary a failure
-      // between the two directions can leave follower-only delivery authority
-      // half alive even though the API reports failure.
-      await blockActorAndSeverFollowPair(db, actorId, targetId);
-    },
-    async (db, actorId) =>
-      (
-        await db
-          .select({ n: count() })
-          .from(blocks)
-          .where(eq(blocks.blockerApId, actorId))
-          .get()
-      )?.n ?? 0,
-    (db, actorId, targetId) => personalActorIsBlockedBy(db, actorId, targetId),
-  );
-});
-
-// Unblock a user
-actorsRoute.delete("/me/blocked", async (c) => {
-  return deleteRelation(c, "block", (db, actorId, targetId) =>
-    deletePersonalActorBlock(db, actorId, targetId),
-  );
-});
-
-// Get muted users for current actor
-actorsRoute.get("/me/muted", async (c) => {
-  return listRelation(
-    c,
-    (db, actorId, limit, offset) =>
-      db
-        .select({
-          mutedApId: mutes.mutedApId,
-          createdAt: mutes.createdAt,
-        })
-        .from(mutes)
-        .where(eq(mutes.muterApId, actorId))
-        // Deterministic tiebreaker on the PK discriminator (mutedApId); see the
-        // blocked list above.
-        .orderBy(desc(mutes.createdAt), desc(mutes.mutedApId))
-        .limit(limit)
-        .offset(offset),
-    "mutedApId",
-    "muted",
-  );
-});
-
-// Mute a user
-actorsRoute.post("/me/muted", async (c) => {
-  return createRelation(
-    c,
-    "mute",
-    async (db, actorId, targetId) => {
-      const retainedTarget = await resolveRetainedPersonalMuteTarget(
-        db,
-        actorId,
-        targetId,
-      );
-      await db
-        .insert(mutes)
-        .values({
-          muterApId: actorId,
-          mutedApId: retainedTarget ?? targetId,
-        })
-        .onConflictDoNothing();
-    },
-    async (db, actorId) =>
-      (
-        await db
-          .select({ n: count() })
-          .from(mutes)
-          .where(eq(mutes.muterApId, actorId))
-          .get()
-      )?.n ?? 0,
-    async (db, actorId, targetId) =>
-      Boolean(await resolveRetainedPersonalMuteTarget(db, actorId, targetId)),
-  );
-});
-
-// Unmute a user
-actorsRoute.delete("/me/muted", async (c) => {
-  return deleteRelation(c, "mute", (db, actorId, targetId) =>
-    deletePersonalActorMute(db, actorId, targetId),
-  );
-});
+registerActorPersonalModerationRoutes(actorsRoute);
 
 // Delete own account (local only)
 actorsRoute.post("/me/delete", async (c) => {
