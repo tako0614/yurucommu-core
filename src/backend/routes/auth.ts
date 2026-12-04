@@ -36,7 +36,6 @@ import { actors, notDeleted, sessions } from "../../db/index.ts";
 import { hashSessionIdForEnv } from "../lib/crypto.ts";
 import {
   createActor,
-  deleteSessionSafely,
   exchangeOAuthToken,
   findOrCreateOAuthActor,
   formatAccountResponse,
@@ -44,8 +43,8 @@ import {
   lockoutErrorResponse,
   parseJsonObject,
   parseNonEmptyString,
-  rotateSession,
 } from "./auth-helpers.ts";
+import { deleteSessionSafely, rotateSession } from "./auth-session.ts";
 import { logger } from "../lib/logger.ts";
 import { rawSessionCredential } from "../lib/session-actor.ts";
 import { deleteSessionWebPushers } from "../lib/notification-pushers.ts";

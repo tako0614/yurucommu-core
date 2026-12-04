@@ -13,7 +13,8 @@ import { extractActorFromSession } from "../../lib/session-actor.ts";
 import { createErrorMiddleware } from "../../middleware/error-handler.ts";
 import { MemoryKV } from "../../runtime/memory-kv.ts";
 import authRoutes from "../../routes/auth.ts";
-import { createActor, deleteSessionSafely } from "../../routes/auth-helpers.ts";
+import { createActor } from "../../routes/auth-helpers.ts";
+import { deleteSessionSafely } from "../../routes/auth-session.ts";
 
 async function fixture() {
   const client = createClient({ url: ":memory:" });
