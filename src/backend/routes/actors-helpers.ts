@@ -8,10 +8,12 @@ import {
   bookmarks,
   likes,
 } from "../../db/index.ts";
-import { chunkForInClause } from "../lib/chunk.ts";
+import type { ActorInfo } from "../lib/actor-display-info.ts";
 import type { Actor, Env, Variables } from "../types.ts";
 import { actorApId, formatUsername } from "../lib/ap-ids.ts";
 import { isSameActivityPubActor } from "../lib/activitypub-actor-identity.ts";
+
+export { loadActorInfoMap, type ActorInfo } from "../lib/actor-display-info.ts";
 
 // Hono context with our app's bindings and variables
 export type AppContext = Context<
@@ -31,18 +33,6 @@ export const MAX_ACTOR_POSTS_LIMIT = 90;
 export const MAX_PROFILE_NAME_LENGTH = 50;
 export const MAX_PROFILE_SUMMARY_LENGTH = 500;
 export const MAX_PROFILE_URL_LENGTH = 2000;
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-export type ActorInfo = {
-  apId: string;
-  preferredUsername: string | null;
-  name: string | null;
-  iconUrl: string | null;
-  summary?: string | null;
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -67,66 +57,6 @@ export function isValidHttpUrl(value: string): boolean {
 export function isValidProfileImageUrl(value: string): boolean {
   if (value.startsWith("/media/")) return true;
   return isValidHttpUrl(value);
-}
-
-/**
- * Batch-load actor info from both local and cached tables, returning a
- * single lookup map keyed by apId.  Local actors take precedence.
- */
-export async function loadActorInfoMap(
-  db: Database,
-  apIds: string[],
-  mode: "full" | "author" = "full",
-): Promise<Map<string, ActorInfo>> {
-  if (apIds.length === 0) return new Map();
-
-  const selectFull = {
-    apId: actors.apId,
-    preferredUsername: actors.preferredUsername,
-    name: actors.name,
-    iconUrl: actors.iconUrl,
-    summary: actors.summary,
-  };
-  const selectAuthor = {
-    apId: actors.apId,
-    preferredUsername: actors.preferredUsername,
-    name: actors.name,
-    iconUrl: actors.iconUrl,
-  };
-  const selectCacheFull = {
-    apId: actorCache.apId,
-    preferredUsername: actorCache.preferredUsername,
-    name: actorCache.name,
-    iconUrl: actorCache.iconUrl,
-    summary: actorCache.summary,
-  };
-  const selectCacheAuthor = {
-    apId: actorCache.apId,
-    preferredUsername: actorCache.preferredUsername,
-    name: actorCache.name,
-    iconUrl: actorCache.iconUrl,
-  };
-
-  const localSelect = mode === "full" ? selectFull : selectAuthor;
-  const cacheSelect = mode === "full" ? selectCacheFull : selectCacheAuthor;
-
-  // Chunk the IN(...) lookups: callers may pass a whole page of author ids
-  // (up to ~90) and D1 caps a query at 100 bound parameters. Chunks are
-  // disjoint id slices, so merging their maps is collision-free; cached-then-
-  // local ordering still gives local-wins within each chunk.
-  const map = new Map<string, ActorInfo>();
-  for (const ids of chunkForInClause(apIds)) {
-    const [local, cached] = await Promise.all([
-      db.select(localSelect).from(actors).where(inArray(actors.apId, ids)),
-      db
-        .select(cacheSelect)
-        .from(actorCache)
-        .where(inArray(actorCache.apId, ids)),
-    ]);
-    for (const a of cached) map.set(a.apId, a);
-    for (const a of local) map.set(a.apId, a); // local wins
-  }
-  return map;
 }
 
 /**
