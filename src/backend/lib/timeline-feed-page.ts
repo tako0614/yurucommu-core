@@ -1,8 +1,9 @@
-import { and, desc, inArray, type SQL } from "drizzle-orm";
-import { actorCache, actors, objects, type Database } from "../../db/index.ts";
+import { and, desc, type SQL } from "drizzle-orm";
+import { objects, type Database } from "../../db/index.ts";
 import { selectViewerPostInteractionRows } from "./post-interaction-rows.ts";
 import { formatUsername, safeJsonParse } from "./ap-ids.ts";
 import { chunkForInClause } from "./chunk.ts";
+import { selectActorDisplayRows } from "./actor-display-info.ts";
 
 // Explicit column projection for timeline feeds. Selecting `*` pulls the large
 // `raw_json` blob (plus other unused columns like to_json/cc_json/audience_json/
@@ -75,24 +76,8 @@ async function batchGetAuthorInfo(
   const uniqueApIds = [...new Set(apIds)];
 
   const [localActors, cachedActors] = await Promise.all([
-    db
-      .select({
-        apId: actors.apId,
-        preferredUsername: actors.preferredUsername,
-        name: actors.name,
-        iconUrl: actors.iconUrl,
-      })
-      .from(actors)
-      .where(inArray(actors.apId, uniqueApIds)),
-    db
-      .select({
-        apId: actorCache.apId,
-        preferredUsername: actorCache.preferredUsername,
-        name: actorCache.name,
-        iconUrl: actorCache.iconUrl,
-      })
-      .from(actorCache)
-      .where(inArray(actorCache.apId, uniqueApIds)),
+    selectActorDisplayRows(db, "local", uniqueApIds),
+    selectActorDisplayRows(db, "cached", uniqueApIds),
   ]);
 
   const result = new Map<string, AuthorInfo>();

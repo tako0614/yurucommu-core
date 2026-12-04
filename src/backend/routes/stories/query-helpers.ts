@@ -1,7 +1,6 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
 import {
-  actorCache,
   communityMembers,
   follows,
   objects,
@@ -12,6 +11,7 @@ import {
   isActorBlockedStrict,
   operatorActorNotBlockedSql,
 } from "../../lib/blocklist.ts";
+import { selectActorDisplayRows } from "../../lib/actor-display-info.ts";
 
 interface VoteResults {
   [optionIndex: number]: number;
@@ -225,15 +225,7 @@ export async function fetchActorCache(
 ): Promise<Record<string, ActorCacheEntry>> {
   if (remoteApIds.length === 0) return {};
 
-  const cached = await db
-    .select({
-      apId: actorCache.apId,
-      preferredUsername: actorCache.preferredUsername,
-      name: actorCache.name,
-      iconUrl: actorCache.iconUrl,
-    })
-    .from(actorCache)
-    .where(inArray(actorCache.apId, remoteApIds));
+  const cached = await selectActorDisplayRows(db, "cached", remoteApIds);
 
   return Object.fromEntries(
     cached.map((a) => [

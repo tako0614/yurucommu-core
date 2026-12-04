@@ -21,13 +21,32 @@ function actorDisplayColumns(table: typeof actors | typeof actorCache) {
   };
 }
 
+function selectActorRowsByApIds<Fields extends SelectedFields>(
+  db: Database,
+  table: typeof actors | typeof actorCache,
+  apIds: string[],
+  fields: Fields,
+) {
+  return db.select(fields).from(table).where(inArray(table.apId, apIds));
+}
+
+/** Select display rows without starting the query or choosing a fallback. */
+export function selectActorDisplayRows(
+  db: Database,
+  source: "local" | "cached",
+  apIds: string[],
+) {
+  const table = source === "local" ? actors : actorCache;
+  return selectActorRowsByApIds(db, table, apIds, actorDisplayColumns(table));
+}
+
 function actorDisplayReads<
   LocalFields extends SelectedFields,
   CachedFields extends SelectedFields,
 >(db: Database, ids: string[], local: LocalFields, cached: CachedFields) {
   return [
-    db.select(local).from(actors).where(inArray(actors.apId, ids)),
-    db.select(cached).from(actorCache).where(inArray(actorCache.apId, ids)),
+    selectActorRowsByApIds(db, actors, ids, local),
+    selectActorRowsByApIds(db, actorCache, ids, cached),
   ] as const;
 }
 

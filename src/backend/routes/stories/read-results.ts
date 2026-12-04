@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../db/index.ts";
-import { actors, likes, storyViews } from "../../../db/index.ts";
+import { likes, storyViews } from "../../../db/index.ts";
 import type { Actor } from "../../types.ts";
 import {
   type StoryAuthor,
@@ -37,18 +37,6 @@ export function selectStoryViewerRows(
           )
       : [],
   ] as const;
-}
-
-export function selectStoryAuthorRows(db: Database, authorApIds: string[]) {
-  return db
-    .select({
-      apId: actors.apId,
-      preferredUsername: actors.preferredUsername,
-      name: actors.name,
-      iconUrl: actors.iconUrl,
-    })
-    .from(actors)
-    .where(inArray(actors.apId, authorApIds));
 }
 
 type VoteResults = Record<number, number>;
