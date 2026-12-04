@@ -11,7 +11,6 @@ import {
   activities,
   actorCache,
   communityMembers,
-  deliveryQueue,
   follows,
   inbox as inboxTable,
   insertMany,
