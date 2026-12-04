@@ -52,7 +52,6 @@ import {
   actorExists,
   isValidHttpUrl,
   isValidProfileImageUrl,
-  listFollowRelation,
   loadActorInfoMap,
   loadPostInteractions,
   MAX_ACTOR_POSTS_LIMIT,
@@ -62,6 +61,7 @@ import {
   requireActor,
   resolveActorApId,
 } from "./actors-helpers.ts";
+import { listFollowRelation } from "./actors-follow-relations.ts";
 import { registerActorPersonalModerationRoutes } from "./actor-personal-moderation-routes.ts";
 import { reapReplacedMediaUrl } from "../lib/object-delete-cascade.ts";
 import { safeUrlJoin } from "../lib/activitypub-helpers.ts";
