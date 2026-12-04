@@ -29,9 +29,40 @@ export const MAX_PROFILE_NAME_LENGTH = 50;
 export const MAX_PROFILE_SUMMARY_LENGTH = 500;
 export const MAX_PROFILE_URL_LENGTH = 2000;
 
+// Mastodon-parity profile metadata limits. Mastodon caps profile fields at 4
+// rows with bounded name/value lengths; we mirror that to keep the served
+// actor document and federated Update(Person) bounded.
+const MAX_PROFILE_FIELDS = 4;
+const MAX_PROFILE_FIELD_NAME_LENGTH = 255;
+const MAX_PROFILE_FIELD_VALUE_LENGTH = 255;
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+export type ProfileField = { name: string; value: string };
+
+/**
+ * Sanitize a structured profile fields payload into a bounded array of
+ * { name, value } rows. Non-string / empty rows are dropped; the result is
+ * capped at MAX_PROFILE_FIELDS with trimmed, length-bounded values.
+ */
+export function sanitizeProfileFields(input: unknown): ProfileField[] {
+  if (!Array.isArray(input)) return [];
+  const out: ProfileField[] = [];
+  for (const row of input) {
+    if (out.length >= MAX_PROFILE_FIELDS) break;
+    if (!row || typeof row !== "object") continue;
+    const name = (row as { name?: unknown }).name;
+    const value = (row as { value?: unknown }).value;
+    if (typeof name !== "string" || typeof value !== "string") continue;
+    const trimmedName = name.trim().slice(0, MAX_PROFILE_FIELD_NAME_LENGTH);
+    const trimmedValue = value.trim().slice(0, MAX_PROFILE_FIELD_VALUE_LENGTH);
+    if (trimmedName.length === 0 && trimmedValue.length === 0) continue;
+    out.push({ name: trimmedName, value: trimmedValue });
+  }
+  return out;
+}
 
 export function isValidHttpUrl(value: string): boolean {
   try {
