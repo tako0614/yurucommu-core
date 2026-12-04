@@ -1,20 +1,12 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env, Variables } from "../../types.ts";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
-import {
-  activities,
-  actorCache,
-  actors,
-  affectedRowCount,
-  inboundActivityClaims,
-  type Database,
-} from "../../../db/index.ts";
+import { eq } from "drizzle-orm";
+import { actorCache, actors, type Database } from "../../../db/index.ts";
 import {
   activityApId,
   actorApId,
   communityApId,
-  generateId,
   isLocal,
 } from "../../lib/ap-ids.ts";
 import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
@@ -77,6 +69,15 @@ import {
 } from "./handlers/user-inbox-handlers.ts";
 import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import { internalInboundActivityId } from "./inbound-activity-identity.ts";
+import {
+  claimActivityForDispatch,
+  commitActivityDispatch,
+  releaseActivityDispatch,
+  PROCESSED_DONE,
+  PROCESSED_UNDELIVERABLE,
+  type ActivityDispatchClaim,
+  type InboundActivityLedgerEntry,
+} from "./inbound-dispatch-ledger.ts";
 
 export { isActorMismatch, signingActorFromKeyId };
 
@@ -85,7 +86,6 @@ const log = logger.child({ component: "activitypub.inbox" });
 type HonoContext = Context<{ Bindings: Env; Variables: Variables }>;
 
 const MAX_PAYLOAD_BYTES = 512 * 1024;
-const INBOUND_DISPATCH_LEASE_MS = 2 * 60 * 1000;
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type RequestBodyResult =
@@ -132,17 +132,10 @@ async function readRequestBodyWithLimit(
 // Shared inbox helpers
 // ---------------------------------------------------------------------------
 
-type ParsedActivity = {
+type ParsedActivity = InboundActivityLedgerEntry & {
   activity: Activity;
-  /** Origin-bound, fixed-size internal ledger identifier. */
-  activityId: string;
   /** Bounded protocol identifier to echo in Accept/Reject objects. */
   sourceActivityId: string;
-  /** Original, request-size-bounded envelope retained for audit/debugging. */
-  rawActivityJson: string;
-  actor: string;
-  activityType: string;
-  activityObjectId: string | null;
 };
 
 /**
@@ -323,201 +316,6 @@ async function isActivityBlocked(
     return true;
   }
   return false;
-}
-
-// `processed` ledger values for an inbound activity row:
-//   0 = stored, dispatch not yet committed (newly inserted, or a prior dispatch
-//       threw — such a row is RE-DISPATCHABLE so a peer retry completes it)
-//   1 = dispatch effects committed successfully (terminal; suppresses re-dispatch)
-//   2 = UNDELIVERABLE: the activity named no local recipient we could resolve.
-//       Terminal for dedup purposes, but distinguished from 1 so this class of
-//       failure is countable (`SELECT count(*) FROM activities WHERE
-//       processed = 2`) instead of being indistinguishable from a successful
-//       no-op — which is exactly how "every DM from a non-follower is dropped"
-//       stayed invisible. The route answers 422 for these so the peer learns
-//       the delivery failed rather than reading a 202.
-// The column is INTEGER with no CHECK constraint and no value-keyed index, so
-// adding the third value needs no migration.
-const PROCESSED_UNPROCESSED = 0;
-const PROCESSED_DONE = 1;
-const PROCESSED_UNDELIVERABLE = 2;
-
-/**
- * A request's fenced ownership of an inbound activity. The inbox dispatch
- * controller uses this token to commit a terminal outcome or release the claim
- * after a dispatch failure.
- */
-type ActivityDispatchClaim = {
-  activityId: string;
-  activityType: string;
-  actor: string;
-  processingToken: string;
-};
-
-/**
- * Dedup + claim. Stores the inbound activity (idempotent on the `apId` primary
- * key) and decides whether THIS request must dispatch. Returns either:
- *   - a `Response` (202) when the activity must NOT be dispatched (a concurrent
- *     delivery already created the row, or a prior delivery already committed
- *     `processed = 1`); or
- *   - an `ActivityDispatchClaim` when this request owns dispatch.
- *
- * Idempotency model: `apId` is the primary key, so `onConflictDoNothing` makes
- * the dedup insert atomic — exactly one concurrent delivery of the same
- * activity creates the row (and gets a non-null returned row → owns dispatch);
- * the rest get a null row. This is what keeps a genuine concurrent double
- * delivery (shared inbox + per-actor inbox racing) from applying the effect
- * twice or 500'ing on a PK violation.
- *
- * Retry-after-failure fix (#9): the dedup row is no longer unconditionally
- * suppressing. When this request LOST the insert (row already exists), we only
- * suppress if that row is already `processed = 1` (a committed prior dispatch).
- * If the existing row is still `processed = 0` — i.e. a prior dispatch threw
- * mid-effect and never committed — we re-claim it so the peer's retry completes
- * the half-applied activity exactly once (the commit flips it to `1`, after
- * which any further redelivery is suppressed).
- */
-async function claimActivityForDispatch(
-  c: HonoContext,
-  {
-    activityId,
-    activityType,
-    actor,
-    activityObjectId,
-    rawActivityJson,
-  }: ParsedActivity,
-): Promise<Response | ActivityDispatchClaim> {
-  const db = c.get("db");
-
-  // Persist the dedup ledger and ensure its claim row exists. A crash between
-  // these idempotent inserts is harmless: the next delivery creates whichever
-  // row is absent before attempting the fenced claim.
-  await db
-    .insert(activities)
-    .values({
-      apId: activityId,
-      type: activityType,
-      actorApId: actor,
-      objectApId: activityObjectId,
-      rawJson: rawActivityJson,
-      direction: "inbound",
-      processed: PROCESSED_UNPROCESSED,
-    })
-    .onConflictDoNothing();
-  await db
-    .insert(inboundActivityClaims)
-    .values({ activityApId: activityId })
-    .onConflictDoNothing();
-
-  const existing = await db.query.activities.findFirst({
-    where: eq(activities.apId, activityId),
-    columns: { processed: true },
-  });
-
-  if (!existing || existing.processed !== PROCESSED_UNPROCESSED) {
-    log.info("Duplicate activity skipped", {
-      event: "ap.activity.duplicate_skipped",
-      activityId,
-      activityType,
-      actor,
-    });
-    return c.body(null, 202);
-  }
-
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const processingToken = generateId();
-  const leaseExpiresAt = new Date(
-    now.getTime() + INBOUND_DISPATCH_LEASE_MS,
-  ).toISOString();
-  const claimed = await db
-    .update(inboundActivityClaims)
-    .set({
-      processingToken,
-      leaseExpiresAt,
-      updatedAt: nowIso,
-    })
-    .where(
-      and(
-        eq(inboundActivityClaims.activityApId, activityId),
-        or(
-          isNull(inboundActivityClaims.processingToken),
-          lte(inboundActivityClaims.leaseExpiresAt, nowIso),
-        ),
-      ),
-    );
-
-  if (affectedRowCount(claimed) === 0) {
-    // Another delivery is actively dispatching this activity. ACK the duplicate
-    // rather than running the handler concurrently; the owner returns 5xx and
-    // releases the claim if its dispatch fails.
-    return c.body(null, 202);
-  }
-
-  return { activityId, activityType, actor, processingToken };
-}
-
-/**
- * Mark a claimed activity's dispatch as terminally complete. Called after the
- * handler effects commit successfully so any subsequent (re)delivery is
- * suppressed by `claimActivityForDispatch`.
- */
-async function commitActivityDispatch(
-  c: HonoContext,
-  claim: ActivityDispatchClaim,
-  state:
-    typeof PROCESSED_DONE | typeof PROCESSED_UNDELIVERABLE = PROCESSED_DONE,
-): Promise<void> {
-  const db = c.get("db");
-  const committed = await db
-    .update(activities)
-    .set({ processed: state })
-    .where(
-      and(
-        eq(activities.apId, claim.activityId),
-        sql`EXISTS (
-          SELECT 1 FROM ${inboundActivityClaims}
-          WHERE ${inboundActivityClaims.activityApId} = ${claim.activityId}
-            AND ${inboundActivityClaims.processingToken} = ${claim.processingToken}
-        )`,
-      ),
-    );
-  if (affectedRowCount(committed) === 0) {
-    throw new Error("Inbound activity dispatch lease was lost before commit");
-  }
-  await db
-    .update(inboundActivityClaims)
-    .set({
-      processingToken: null,
-      leaseExpiresAt: null,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(
-      and(
-        eq(inboundActivityClaims.activityApId, claim.activityId),
-        eq(inboundActivityClaims.processingToken, claim.processingToken),
-      ),
-    );
-}
-
-async function releaseActivityDispatch(
-  c: HonoContext,
-  claim: ActivityDispatchClaim,
-): Promise<void> {
-  await c
-    .get("db")
-    .update(inboundActivityClaims)
-    .set({
-      processingToken: null,
-      leaseExpiresAt: null,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(
-      and(
-        eq(inboundActivityClaims.activityApId, claim.activityId),
-        eq(inboundActivityClaims.processingToken, claim.processingToken),
-      ),
-    );
 }
 
 async function retryableDispatchFailure(
@@ -863,7 +661,7 @@ async function dispatchInboxActivity(
   const throttled = await applyInboxDomainRateLimit(c, result.actor);
   if (throttled) return throttled;
 
-  const claim = await claimActivityForDispatch(c, result);
+  const claim = await claimActivityForDispatch(c, result, log);
   if (claim instanceof Response) return claim;
 
   try {
