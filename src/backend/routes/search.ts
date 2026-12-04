@@ -38,7 +38,7 @@ import {
   isActorBlocked,
   isDomainBlocked,
 } from "../lib/blocklist.ts";
-import { type ActorInfo, loadActorInfoMap } from "./actors-helpers.ts";
+import { type ActorInfo, loadActorInfoMap } from "../lib/actor-display-info.ts";
 import { excludeModeratedActors } from "../lib/feed-exclude.ts";
 import { withCache } from "../middleware/cache.ts";
 
@@ -86,7 +86,7 @@ function validateSort<T extends string>(
 // ---------------------------------------------------------------------------
 
 // ActorInfo + the local-wins author lookup come from the canonical, D1-chunked
-// loadActorInfoMap (actors-helpers). The previous file-local buildAuthorMap copy
+// loadActorInfoMap (actor-display-info). The previous file-local buildAuthorMap copy
 // passed the (up to 100) author ids straight into inArray with no chunking — at
 // D1's 100-bound-parameter ceiling with zero headroom — so it is removed in
 // favour of the shared loader.
