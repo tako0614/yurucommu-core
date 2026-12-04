@@ -1,13 +1,6 @@
-import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
-import {
-  actorCache,
-  actors,
-  announces,
-  bookmarks,
-  likes,
-  objects,
-  type Database,
-} from "../../db/index.ts";
+import { and, desc, inArray, type SQL } from "drizzle-orm";
+import { actorCache, actors, objects, type Database } from "../../db/index.ts";
+import { selectViewerPostInteractionRows } from "./post-interaction-rows.ts";
 import { formatUsername, safeJsonParse } from "./ap-ids.ts";
 import { chunkForInClause } from "./chunk.ts";
 
@@ -158,34 +151,13 @@ async function batchGetInteractionStatus(
 
   const [likedSet, bookmarkedSet, repostedSet] = await Promise.all([
     collect((ids) =>
-      db
-        .select({ objectApId: likes.objectApId })
-        .from(likes)
-        .where(
-          and(eq(likes.actorApId, viewerApId), inArray(likes.objectApId, ids)),
-        ),
+      selectViewerPostInteractionRows(db, "like", viewerApId, ids),
     ),
     collect((ids) =>
-      db
-        .select({ objectApId: bookmarks.objectApId })
-        .from(bookmarks)
-        .where(
-          and(
-            eq(bookmarks.actorApId, viewerApId),
-            inArray(bookmarks.objectApId, ids),
-          ),
-        ),
+      selectViewerPostInteractionRows(db, "bookmark", viewerApId, ids),
     ),
     collect((ids) =>
-      db
-        .select({ objectApId: announces.objectApId })
-        .from(announces)
-        .where(
-          and(
-            eq(announces.actorApId, viewerApId),
-            inArray(announces.objectApId, ids),
-          ),
-        ),
+      selectViewerPostInteractionRows(db, "announce", viewerApId, ids),
     ),
   ]);
 
