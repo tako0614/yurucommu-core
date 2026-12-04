@@ -1,17 +1,7 @@
 // Notifications routes for Yurucommu backend
 // AP Native: Notifications are derived from inbox (activities addressed to the actor)
 import { Hono } from "hono";
-import {
-  and,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  type SQL,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Env, Variables } from "../types.ts";
 import { formatUsername, parseLimit, parseOffset } from "../lib/ap-ids.ts";
 import {
@@ -47,6 +37,7 @@ import {
   selectAcceptedFollowingRows,
   selectProjectedRecipientRows,
 } from "../lib/post-visibility.ts";
+import { feedCursorWhereFromColumns } from "../lib/feed-cursor.ts";
 
 const notifications = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -98,40 +89,8 @@ function activityToNotificationType(
   }
 }
 
-// Notifications order by createdAt desc, but createdAt is NOT unique — several
-// inbox rows can share a millisecond — so an exclusive cursor on createdAt alone
-// would skip the rows on either side of a page boundary that share the cursor's
-// timestamp. The cursor is therefore a composite of (createdAt, activityApId);
-// activityApId is unique within an actor's inbox, so (createdAt desc,
-// activityApId desc) is a total order. The two parts are encoded into the opaque
-// `before` string with a NUL separator (NUL cannot appear in an ISO timestamp or
-// an http(s) ap_id URL). A legacy plain-createdAt cursor (no separator) is still
-// accepted — it is never wider than the composite form.
+// Keep the existing NUL wire format for (createdAt, activityApId) cursors.
 const NOTIF_CURSOR_SEP = "\u0000";
-
-type NotifCursor = { createdAt: string; activityApId?: string };
-
-function decodeNotifCursor(before: string): NotifCursor {
-  const idx = before.indexOf(NOTIF_CURSOR_SEP);
-  if (idx === -1) return { createdAt: before };
-  return {
-    createdAt: before.slice(0, idx),
-    activityApId: before.slice(idx + 1),
-  };
-}
-
-function notifCursorPredicate(cursor: NotifCursor): SQL {
-  if (cursor.activityApId === undefined) {
-    return lt(inboxTable.createdAt, cursor.createdAt);
-  }
-  return or(
-    lt(inboxTable.createdAt, cursor.createdAt),
-    and(
-      eq(inboxTable.createdAt, cursor.createdAt),
-      lt(inboxTable.activityApId, cursor.activityApId),
-    ),
-  )!;
-}
 
 function encodeNotifCursor(row: { created_at: string; id: string }): string {
   return `${row.created_at}${NOTIF_CURSOR_SEP}${row.id}`;
@@ -238,7 +197,14 @@ notifications.get("/", async (c) => {
     conditions.push(isNull(objects.inReplyTo));
   }
   if (before) {
-    conditions.push(notifCursorPredicate(decodeNotifCursor(before)));
+    conditions.push(
+      feedCursorWhereFromColumns(
+        before,
+        NOTIF_CURSOR_SEP,
+        () => inboxTable.createdAt,
+        () => inboxTable.activityApId,
+      ),
+    );
   }
 
   const inboxEntries = await db
