@@ -6,7 +6,7 @@ import { normalizePushGatewayUrl } from "../../types/notification-push-url.ts";
 import {
   registerNotificationPusher,
   unregisterNotificationPusher,
-} from "./notifications.ts";
+} from "./notification-pushers.ts";
 import {
   clearBrowserPushBinding,
   clearBrowserPushBindingForIdentity,

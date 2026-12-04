@@ -4,7 +4,7 @@ import {
   disableBrowserNotificationPush,
   type BrowserNotificationPushConfig,
 } from "./browser-push.ts";
-import { fetchNotificationPusherPublicConfig } from "./notifications.ts";
+import { fetchNotificationPusherPublicConfig } from "./notification-pushers.ts";
 
 /**
  * Stable identity of a browser/PWA push client. Everything here is a per-app
