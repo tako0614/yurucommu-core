@@ -1,34 +1,19 @@
 import { and, desc, type SQL } from "drizzle-orm";
 import { objects, type Database } from "../../db/index.ts";
 import { selectViewerPostInteractionRows } from "./post-interaction-rows.ts";
-import { formatUsername, safeJsonParse } from "./ap-ids.ts";
+import { formatUsername } from "./ap-ids.ts";
 import { chunkForInClause } from "./chunk.ts";
 import { selectActorDisplayRows } from "./actor-display-info.ts";
+import {
+  formatPostFeedFields,
+  postFeedColumns,
+  type PostFeedRow,
+} from "./post-feed-fields.ts";
 
 // Explicit column projection for timeline feeds. Selecting `*` pulls the large
 // `raw_json` blob (plus other unused columns like to_json/cc_json/audience_json/
 // conversation/end_time) on every row only for the formatter to discard them.
-const POST_FEED_COLUMNS = {
-  apId: objects.apId,
-  type: objects.type,
-  attributedTo: objects.attributedTo,
-  content: objects.content,
-  summary: objects.summary,
-  attachmentsJson: objects.attachmentsJson,
-  inReplyTo: objects.inReplyTo,
-  visibility: objects.visibility,
-  communityApId: objects.communityApId,
-  likeCount: objects.likeCount,
-  replyCount: objects.replyCount,
-  announceCount: objects.announceCount,
-  published: objects.published,
-  updated: objects.updated,
-} as const;
-
-type TimelinePostRow = Pick<
-  typeof objects.$inferSelect,
-  keyof typeof POST_FEED_COLUMNS
->;
+const POST_FEED_COLUMNS = postFeedColumns();
 
 // Keep the builder lazy: each feed awaits this same Drizzle thenable after
 // constructing its audience, moderation, and cursor predicates.
@@ -46,13 +31,6 @@ export function selectTimelineRows(
     .limit(limit + 1)
     .offset(offset);
 }
-
-type Attachment = {
-  type?: string;
-  mediaType?: string;
-  url?: string;
-  [key: string]: unknown;
-};
 
 type AuthorInfo = {
   preferredUsername: string | null;
@@ -151,7 +129,7 @@ async function batchGetInteractionStatus(
 
 // Format a post row and its resolved author/interaction data into the API response shape
 function formatPost(
-  p: TimelinePostRow,
+  p: PostFeedRow,
   authorMap: Map<string, AuthorInfo>,
   interactions: {
     likedSet: Set<string>;
@@ -170,21 +148,7 @@ function formatPost(
       name: author.name,
       icon_url: author.iconUrl,
     },
-    content: p.content,
-    summary: p.summary,
-    attachments: safeJsonParse<Attachment[]>(p.attachmentsJson, []),
-    in_reply_to: p.inReplyTo,
-    visibility: p.visibility,
-    community_ap_id: p.communityApId,
-    like_count: p.likeCount,
-    reply_count: p.replyCount,
-    announce_count: p.announceCount,
-    published: p.published,
-    // `edited_at` is the post's `updated` timestamp, surfaced only when it
-    // differs from `published` (create leaves `updated` NULL; an edit sets it).
-    // The client renders an "編集済み" marker, matching the `updated` that
-    // federation peers already receive on the Update(Note).
-    edited_at: p.updated && p.updated !== p.published ? p.updated : null,
+    ...formatPostFeedFields(p),
     liked: interactions.likedSet.has(p.apId),
     bookmarked: interactions.bookmarkedSet.has(p.apId),
     reposted: interactions.repostedSet.has(p.apId),
@@ -194,7 +158,7 @@ function formatPost(
 // Batch-resolve authors and interactions, then format posts for API response
 export async function resolveAndFormatPosts(
   db: Database,
-  posts: TimelinePostRow[],
+  posts: PostFeedRow[],
   viewerApId: string,
 ): Promise<Record<string, unknown>[]> {
   const authorApIds = posts.map((p) => p.attributedTo);
