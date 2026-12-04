@@ -20,6 +20,7 @@ import {
   isRealtimeJsonWithinLimit,
   MAX_REALTIME_EVENT_BYTES,
 } from "../../../packages/api/src/types/realtime.ts";
+import { tryRegisterWaitUntil, type WaitUntilCarrier } from "./wait-until.ts";
 
 const log = logger.child({ component: "realtime.hub" });
 
@@ -196,12 +197,11 @@ export async function emitUnreadSnapshot(
 }
 
 /**
- * Schedule best-effort realtime work after the response is sent. Mirrors the
- * push-outbox sweep in index.ts: prefer `executionCtx.waitUntil`, fall back to
- * awaiting inline where no runtime context exists (tests / plain fetch).
+ * Start best-effort realtime work and hand it off to the request runtime when
+ * available. Otherwise await it inline.
  */
 export async function runRealtimeAfterResponse(
-  c: { executionCtx?: { waitUntil?: (p: Promise<unknown>) => void } },
+  c: WaitUntilCarrier,
   task: () => Promise<void>,
 ): Promise<void> {
   const wrapped = task().catch((error) => {
@@ -210,15 +210,7 @@ export async function runRealtimeAfterResponse(
       error,
     });
   });
-  try {
-    const ctx = c.executionCtx;
-    if (ctx && typeof ctx.waitUntil === "function") {
-      ctx.waitUntil(wrapped);
-      return;
-    }
-  } catch {
-    // No execution context; await inline below.
-  }
+  if (tryRegisterWaitUntil(c, wrapped)) return;
   await wrapped;
 }
 

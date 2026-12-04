@@ -3,6 +3,7 @@ import type { Logger } from "../lib/logger.ts";
 import type { Env } from "../types.ts";
 import { runOutboxSweep } from "./outbox-sweep.ts";
 import { sweepRealtimeNotifications } from "./realtime-hub.ts";
+import { tryRegisterWaitUntil } from "./wait-until.ts";
 
 let lastOutboxRecoverySweep = 0;
 
@@ -69,21 +70,7 @@ export function mountRequestOutboxSweep(
     if (acceptedMutation || recoveryDue) {
       if (recoveryDue) lastOutboxRecoverySweep = now;
       const sweep = requestOutboxSweep(baseEnv, log);
-      // Prefer to run the sweep AFTER the response is sent (waitUntil) so its
-      // 2-4 D1 round-trips never add latency to the request. `executionCtx`
-      // throws when no runtime context exists (tests / plain fetch); fall back
-      // to awaiting inline there.
-      let deferred = false;
-      try {
-        const ctx = c.executionCtx;
-        if (ctx && typeof ctx.waitUntil === "function") {
-          ctx.waitUntil(sweep);
-          deferred = true;
-        }
-      } catch {
-        // No execution context; await inline below.
-      }
-      if (!deferred) await sweep;
+      if (!tryRegisterWaitUntil(c, sweep)) await sweep;
     }
   });
 }
