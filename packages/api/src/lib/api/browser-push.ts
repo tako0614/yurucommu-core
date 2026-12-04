@@ -10,10 +10,10 @@ import {
 import {
   clearBrowserPushBinding,
   clearBrowserPushBindingForIdentity,
+  createBrowserPushRegistration,
+  decodeBase64Url,
   readBrowserPushBinding,
-  storeBrowserPushBinding,
   subscriptionMatchesConfig,
-  type StoredBrowserPushBinding,
 } from "./browser-push-binding.ts";
 
 /**
@@ -111,6 +111,12 @@ export interface BrowserNotificationPushRuntime {
   readonly notification?: BrowserNotificationApiLike;
   readonly storage?: BrowserPushStorageLike;
 }
+
+const { registerAndBind, retireBrowserSubscription } =
+  createBrowserPushRegistration(
+    registerNotificationPusher,
+    unregisterNotificationPusher,
+  );
 
 export async function getBrowserNotificationPushState(
   config: BrowserNotificationPushConfig | null | undefined,
@@ -377,166 +383,8 @@ export function normalizeBrowserPushGatewayUrl(value: string): string | null {
   return normalizePushGatewayUrl(value);
 }
 
-function decodeBase64Url(
-  value: string,
-  maxLength = 256,
-): Uint8Array<ArrayBuffer> | null {
-  const normalized = value.trim().replace(/-/g, "+").replace(/_/g, "/");
-  if (!normalized || normalized.length > maxLength) return null;
-  const unpadded = normalized.replace(/=+$/, "");
-  const padded = unpadded.padEnd(Math.ceil(unpadded.length / 4) * 4, "=");
-  try {
-    const binary = globalThis.atob(padded);
-    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  } catch {
-    return null;
-  }
-}
-
-function encodeBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return globalThis
-    .btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
 function decodeVapidPublicKey(value: string): BufferSource | null {
   const bytes = decodeBase64Url(value);
   // Web Push uses an uncompressed P-256 public key.
   return bytes && bytes.byteLength === 65 && bytes[0] === 0x04 ? bytes : null;
-}
-
-type SubscriptionKeys = { readonly p256dh: string; readonly auth: string };
-
-/**
- * The subscription's p256dh and auth in canonical unpadded base64url, from
- * `toJSON()` or `getKey()`. Null when the runtime exposes neither.
- */
-function readSubscriptionKeys(
-  subscription: BrowserPushSubscriptionLike,
-): SubscriptionKeys | null {
-  let p256dh: Uint8Array | null = null;
-  let auth: Uint8Array | null = null;
-  try {
-    const keys = subscription.toJSON?.()?.keys;
-    if (typeof keys?.p256dh === "string") p256dh = decodeBase64Url(keys.p256dh);
-    if (typeof keys?.auth === "string") auth = decodeBase64Url(keys.auth);
-  } catch {
-    // fall back to getKey
-  }
-  try {
-    if (!p256dh) {
-      const raw = subscription.getKey?.("p256dh");
-      if (raw) p256dh = new Uint8Array(raw);
-    }
-    if (!auth) {
-      const raw = subscription.getKey?.("auth");
-      if (raw) auth = new Uint8Array(raw);
-    }
-  } catch {
-    // treated as missing below
-  }
-  if (
-    !p256dh ||
-    p256dh.byteLength !== 65 ||
-    p256dh[0] !== 0x04 ||
-    !auth ||
-    auth.byteLength !== 16
-  ) {
-    return null;
-  }
-  return { p256dh: encodeBase64Url(p256dh), auth: encodeBase64Url(auth) };
-}
-
-async function registerAndBind(
-  config: NormalizedBrowserPushConfig,
-  subscription: BrowserPushSubscriptionLike,
-  runtime: BrowserNotificationPushRuntime,
-  previous: StoredBrowserPushBinding | null = readBrowserPushBinding(
-    config,
-    runtime,
-  ),
-): Promise<NotificationPusherRegistration> {
-  const keys = readSubscriptionKeys(subscription);
-  if (!keys) {
-    throw new Error(
-      "This browser's push subscription does not expose its p256dh/auth keys.",
-    );
-  }
-  const registration = await registerNotificationPusher({
-    product: config.product,
-    ...(config.scope ? { scope: config.scope } : {}),
-    pusher: {
-      kind: "webpush",
-      app_id: config.appId,
-      app_display_name: config.appDisplayName,
-      pushkey: keys.p256dh,
-      ...(config.lang ? { lang: config.lang } : {}),
-      data: { url: subscription.endpoint, auth: keys.auth },
-    },
-  });
-  storeBrowserPushBinding(config, subscription, keys.p256dh, runtime);
-  // A subscription registered before Web Push moved into the instance is an
-  // `http` pusher keyed by its endpoint. Remove that row so the same browser
-  // is not notified twice once a gateway is configured again.
-  if (
-    previous &&
-    previous.kind !== "webpush" &&
-    previous.serverOrigin === config.serverOrigin
-  ) {
-    await unregisterQuietly(config, previous.endpoint);
-  }
-  return registration;
-}
-
-async function unregisterQuietly(
-  config: NormalizedBrowserPushConfig,
-  pushkey: string,
-): Promise<void> {
-  try {
-    await unregisterNotificationPusher({
-      product: config.product,
-      ...(config.scope ? { scope: config.scope } : {}),
-      app_id: config.appId,
-      pushkey,
-    });
-  } catch {
-    // Local invalidation is the privacy boundary. A 404/410 from the push
-    // service lets the server remove a stale row when it next delivers.
-  }
-}
-
-async function retireBrowserSubscription(
-  config: NormalizedBrowserPushConfig,
-  subscription: BrowserPushSubscriptionLike,
-  runtime: BrowserNotificationPushRuntime,
-  unregisterCurrentServer = false,
-): Promise<void> {
-  const binding = readBrowserPushBinding(config, runtime);
-  const canUnregisterCurrentServer =
-    unregisterCurrentServer ||
-    !binding ||
-    binding.serverOrigin === config.serverOrigin;
-  if (canUnregisterCurrentServer) {
-    // The server row is keyed by p256dh for `webpush` and by the endpoint for
-    // a registration from before Web Push moved into the instance. Remove
-    // whichever this browser may have; deleting a missing row is a no-op.
-    const pushkeys = new Set<string>();
-    if (binding?.kind === "webpush" && binding.pushkey) {
-      pushkeys.add(binding.pushkey);
-    } else {
-      pushkeys.add(subscription.endpoint);
-    }
-    const keys = readSubscriptionKeys(subscription);
-    if (keys) pushkeys.add(keys.p256dh);
-    for (const pushkey of pushkeys) await unregisterQuietly(config, pushkey);
-  }
-  try {
-    await subscription.unsubscribe();
-  } finally {
-    clearBrowserPushBinding(config, runtime);
-  }
 }
