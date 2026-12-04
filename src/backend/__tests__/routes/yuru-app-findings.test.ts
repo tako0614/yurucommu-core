@@ -29,10 +29,8 @@ import {
   storyVotes,
 } from "../../../db/index.ts";
 import type { Actor, Env, Variables } from "../../types.ts";
-import {
-  getConversationId,
-  resolveConversationId,
-} from "../../routes/dm/query-helpers.ts";
+import { resolveConversationId } from "../../lib/dm-conversation-queries.ts";
+import { getConversationId } from "../../routes/dm/query-helpers.ts";
 import { transformStoryData } from "../../routes/stories/query-helpers.ts";
 import dmRequestRoutes from "../../routes/dm/requests.ts";
 import communityMessageRoutes from "../../routes/communities/messages.ts";

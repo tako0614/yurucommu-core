@@ -20,12 +20,14 @@ import {
 } from "../../../db/index.ts";
 import { createGuardedDatabase } from "../../../db/guarded-writes.ts";
 import { admissionGuard } from "../../lib/account-deletion-admission.ts";
-import { resolveConversationId } from "./query-helpers.ts";
+import {
+  recipientObjectIds,
+  resolveConversationId,
+} from "../../lib/dm-conversation-queries.ts";
 import {
   buildActorInfoMap,
   formatActorProfile,
   type HonoEnv,
-  recipientObjectIds,
 } from "./conversations-helpers.ts";
 import { operatorActorNotBlockedSql } from "../../lib/blocklist.ts";
 import { blockActorAndSeverFollowPair } from "../../lib/follow-edge-mutations.ts";

@@ -46,11 +46,8 @@ import {
   safeJsonParse,
 } from "../../lib/ap-ids.ts";
 import { isSafeRemoteUrl } from "../../lib/ssrf.ts";
-import {
-  MAX_DM_CONTENT_LENGTH,
-  MAX_DM_PAGE_LIMIT,
-  resolveConversationId,
-} from "./query-helpers.ts";
+import { resolveConversationId } from "../../lib/dm-conversation-queries.ts";
+import { MAX_DM_CONTENT_LENGTH, MAX_DM_PAGE_LIMIT } from "./query-helpers.ts";
 import { enqueueDeliveryToActor } from "../../lib/delivery/queue.ts";
 import {
   emitRealtimeBestEffort,
